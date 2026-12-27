@@ -14,13 +14,17 @@
 
 #include <stdio.h>
 
+#ifndef EXAMPLES_DIR                    /* from where the tests run */
+#  define EXAMPLES_DIR "examples"
+#endif
+
 /* The path of example EXAMPLE's guest ELF NAME, built by its target TARGET,
  * or NULL if it isn't built. The path is in a static buffer. */
 static const char *example_elf(const char *example, const char *target, const char *name) {
     static char path[256];
     static const char *const configs[] = { "release", "debug" };
     for (size_t i = 0; i < sizeof configs / sizeof *configs; i++) {
-        snprintf(path, sizeof path, "examples/%s/dist/%s/%s/%s", example, target, configs[i], name);
+        snprintf(path, sizeof path, EXAMPLES_DIR "/%s/dist/%s/%s/%s", example, target, configs[i], name);
         FILE *f = fopen(path, "rb");
         if (f) { fclose(f); return path; }
     }

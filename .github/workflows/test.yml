@@ -7,7 +7,9 @@
 #            VM's tests load the 01, 02 and 04 guests); hxide test san runs the
 #            five Linux targets' tests under the address and undefined-
 #            behaviour sanitizers (hxFAT's compatibility tests use
-#            dosfstools, mtools and exfatprogs, installed first). The
+#            dosfstools, mtools and exfatprogs, installed first). The VM's
+#            translator writes Thumb-2, so its own project's tests
+#            (tests/vm_jit) are ARM programs, run under QEMU. The
 #            Windows targets' tests are cross-built here with MinGW-w64.
 #   Windows: hxci.exe (https://github.com/MicrogarbageLabs/hxci) runs those
 #            Windows test programs natively.
@@ -66,6 +68,12 @@ jobs:
             hxide test san -t $t --junit build/junit-$t.xml || rc=1
           done
           exit $rc
+
+      - name: Install the ARM compiler and QEMU (the translator's tests)
+        run: sudo apt-get install -y --no-install-recommends gcc-arm-linux-gnueabihf libc6-dev-armhf-cross qemu-user-binfmt
+      - name: Test (the translator, on an emulated ARM)
+        working-directory: MicrogarbageOS/tests/vm_jit
+        run: hxide test release --all-targets --junit ../../build/junit-vm_jit.xml
 
       - name: Build the Windows tests
         working-directory: MicrogarbageOS

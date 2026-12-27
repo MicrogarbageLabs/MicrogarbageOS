@@ -106,3 +106,7 @@ guest ELFs skip themselves until their examples are built
 A test file goes in the target whose kernel build it needs: most in
 `linux`/`windows`, the preemptive scheduler's in `*-presched`, the
 shrunken audio pool's in `*-audio-small` (see `microgarbage.hxproj`).
+
+A change to the interpreter's blocks (`src/vm/vm_core.c`) or the
+translator (`src/vm/vm_jit_t2.c`) should pass `tests/vm_jit` too: an ARM
+program run under QEMU, a project of its own (see `README.md`).

@@ -2,7 +2,7 @@
  * chunks, evicting the oldest (the exits elsewhere linked into it put
  * back, the jump table's entries into it forgotten), and a block too big
  * for what's left of a chunk writing nothing past it. The code itself is
- * Thumb-2, run only on the board; this is the bookkeeping around it, which
+ * Thumb-2, run by tests/vm_jit (under QEMU) and on the board; this is the bookkeeping around it, which
  * is C. The translator keeps code addresses in 32 bits (the M7's), so the
  * buffer must be below 4 GB: on Linux x86-64, mmap's MAP_32BIT. Elsewhere
  * these skip.

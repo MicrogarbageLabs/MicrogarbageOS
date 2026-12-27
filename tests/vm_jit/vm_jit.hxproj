@@ -1,0 +1,35 @@
+# The translator (src/vm/vm_jit_t2.c), and the interpreter's choice of what
+# to translate (src/vm/vm_core.c), run for real: guest programs and random
+# ones, each translated and interpreted, must end the same. Its code is
+# Thumb-2, so these are ARM Linux programs, run under QEMU's user emulation.
+# A project of its own because it needs what hxide doesn't come with
+# (Debian's and Ubuntu's names):
+#
+#   sudo apt install gcc-arm-linux-gnueabihf libc6-dev-armhf-cross qemu-user-binfmt
+#   hxide test --all-targets               here; the guests' tests skip until
+#                                          ci/build.sh examples has built them
+#
+# (qemu-user-binfmt lets Linux start an ARM program as if it were its own.)
+# QEMU isn't a Cortex-M7: it says nothing of speed, of the caches, or of an
+# instruction the M7 lacks.
+
+name    = vm_jit
+kind    = lib
+std.c   = gnu11
+cc      = arm-linux-gnueabihf-gcc
+cflags  = -Wall -Wextra -O2 -march=armv7-a -mthumb -mfpu=vfpv4-d16 -mfloat-abi=hard
+ldflags = -static
+incdir  = ../../include ../../src/vm ../../../hxci/include
+source  = ../../src/vm/vm_core.c
+source  = ../../src/vm/vm_fpu.c
+source  = ../../src/vm/vm_jit_t2.c
+test    = test_*.c
+libs    = m
+defines = VM_JIT=1
+
+[target board]                        # as the Nucleo-H745ZI-Q runs it
+defines = VM_DECODE_CACHE_BITS=12 JIT_BUFFER_KB=63 GUEST_STEPS=10000000
+
+[target small]                        # little room and eager: blocks and translations are thrown away all the time
+name    = vm_jit-small
+defines = VM_DECODE_CACHE_BITS=9 JIT_BUFFER_KB=8 GUEST_STEPS=3000000 VMBLK_HOT=4u

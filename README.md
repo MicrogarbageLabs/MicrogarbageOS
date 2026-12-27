@@ -186,14 +186,25 @@ ones in the `san` config by `hxci.toml` (build them first with
 (`vm_real_elf`, `vm_host_stdio`, `vm_host_fs`) skip themselves until
 their examples are built (`ci/build.sh examples`).
 
+The translator (`src/vm/vm_jit_t2.c`) writes Thumb-2, so it's tested as
+an ARM Linux program under QEMU, by a project of its own,
+[tests/vm_jit](tests/vm_jit/vm_jit.hxproj): guests and random programs,
+each interpreted and translated, must end the same. It needs an ARM
+compiler and QEMU, which hxide doesn't come with:
+
+```sh
+sudo apt install gcc-arm-linux-gnueabihf libc6-dev-armhf-cross qemu-user-binfmt
+cd tests/vm_jit && hxide test release --all-targets
+```
+
 ## CI, releases and nightlies
 
 - **[test.yml](.github/workflows/test.yml)**, on every push and pull
   request: builds hxide from source, then every example with it, runs
   the Linux tests under the address and undefined-behaviour sanitizers
-  (`hxide test san`), cross-builds the Windows test programs, and runs
-  those with hxci on a Windows machine. JUnit files and hxci's run
-  folders are kept when something fails.
+  (`hxide test san`) and the translator's under QEMU, cross-builds the
+  Windows test programs, and runs those with hxci on a Windows machine.
+  JUnit files and hxci's run folders are kept when something fails.
 - **[build.yml](.github/workflows/build.yml)**: a tag `v*` publishes a
   release; every night at 06:00 UTC, if anything changed, the
   `nightly` pre-release is replaced. Both run the tests first and
@@ -219,6 +230,7 @@ MicrogarbageOS/
 │   ├── host/               ← the HAL: POSIX, Win32, and the stub for new targets
 │   ├── containers/ memory/ storage/ audio/ math/ util/ ik/
 │   └── */tests/            ← the unit tests (hxci)
+├── tests/vm_jit/           ← the VM's translator, tested under QEMU
 ├── boards/nucleo-h745/     ← the first board: an STM32H745 (Cortex-M7 and M4)
 ├── examples/
 │   ├── 01_hello … 08_rtos_demo   ← embedding the kernel, step by step

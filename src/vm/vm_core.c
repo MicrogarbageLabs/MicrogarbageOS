@@ -1528,7 +1528,9 @@ typedef struct {
 #endif
 } Block;
 
-#define VMBLK_HOT 64u                    /* rarely run code isn't worth the translating, nor the room */
+#ifndef VMBLK_HOT                        /* fewer in a test (tests/vm_jit) */
+#  define VMBLK_HOT 64u                  /* rarely run code isn't worth the translating, nor the room */
+#endif
 #define VMBLK_JOIN 16u                   /* a path this long ends where another translation starts */
 
 #define VMBLK_OPS      (1u << VM_DECODE_CACHE_BITS)
