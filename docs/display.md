@@ -328,89 +328,14 @@ already a message; its source pointers are what would need work.
 
 ## The GUI
 
-For using a device from its own LCD, with a keyboard or a few buttons. A
-real graphical interface, not a TUI drawn in pixels: text is proportional,
-and there are icons, frames and sliders. It is a **guest library** over
-`gfx.h` (`examples/common/guest/gui.h`); the kernel has no part in it.
-`examples/09_display/panel.c` uses all of it.
+For using a device from its own LCD, with a keyboard or a few buttons:
+windows, buttons, sliders, lists and text fields, designed in 1-bit. It is
+[hxuui](https://github.com/MicrogarbageLabs/hxuui), a library of its own that
+began here, compiled into the guest and drawn through `gfx.h`; the kernel has
+no part in it. [gui.md](gui.md) is how a program uses it, and
+`examples/09_display/panel.c` shows all of it.
 
-A window is a list of items, and an item shows a variable of the app's:
-
-```c
-GUI_WINDOW(sound, "Sound",
-    GUI_SLIDER("Volume", &volume, 0, 100),
-    GUI_CHECK("Mute", &mute),
-    GUI_BUTTON("OK", ok));
-```
-
-- **Changing the variable is all it takes.** Each step hashes what every
-  item shows and compares it with the last time; an item that differs is
-  painted again. An app never says "redraw", and an idle screen sends nothing.
-- **No coordinates.** Items go down the window, or `.beside` one another.
-  Pictures and lists take the height that's left. A window too tall for the
-  screen scrolls, a whole row at a time.
-- **No allocation.** The items are `const`, 68 bytes each; what the library
-  remembers about one is 16 more. About 12 KB of code for all of it (-Os;
-  14.5 KB at -O2).
-- **Letters to suit the screen.** 8 pixels high is right for 128x64, but is
-  1.2 mm on a 2.7-inch 400x240 panel and 1 mm on a 2-inch 320x240 one. So
-  everything but the thin lines, icons included, is `gui_scale` times as
-  big. That is what the screen's description says (`DisplayInfo.scale`), or
-  else 2 from 320x200 up, either way round, and 1 below. `gui_resize`
-  changes it while the app runs. A size too big for a screen cuts long rows.
-- **Items:** text, value, bar, icon, line and canvas (the app draws it);
-  button, checkbox, number, slider, choice, list and text field take the keys.
-- **A text field** edits a `char` array of the app's, as it is typed:
-  `GUI_FIELD("Name", name, sizeof name)`. `.accept = "0123456789."` limits
-  what it takes. A text longer than the field scrolls with the cursor. The
-  cursor doesn't blink, so waiting for a key still sends nothing. It holds
-  printable ASCII, which is what the font has.
-
-**The look** is built from what the core draws well: one-pixel lines, solid
-fills and 1-bit icons, in the manner of the early black-and-white desktops.
-It is designed in 1-bit; on a 256-colour screen `gui_colors` gives the same
-shapes their colours. The item with the keys is inverted. One that can't be
-used loses a pixel in four: at one in two the letters can't be read.
-
-**Not in it yet:** text of several lines, selecting and copying, tabs, a
-settings screen made from a table, a mouse or touch.
-
-**Redrawing.** A window is a rectangle with a list of widgets, and the
-windows are a short stack, back to front. Anything that changes the
-picture only marks a rectangle dirty:
-
-| What happens | What is marked |
-|---|---|
-| a value or the focus changes | that widget's rectangle |
-| a dialog opens or closes | the dialog's rectangle |
-| an arrow or a sprite moves | where it was and where it is now |
-| an animated canvas has a new frame | the canvas |
-
-Once a frame, for each dirty rectangle: set it as the clip, then draw every
-window and widget that touches it, back to front. Two rules keep that
-cheap: skip what doesn't touch the rectangle, and start from the topmost
-window that covers all of it, since nothing below can show.
-
-- An OK/Cancel box is then an ordinary window on top. Closing it marks its
-  rectangle, and the screen under it comes back by itself.
-- A canvas partly under a dialog stays right with no special case: the
-  dialog is drawn over it again in the same pass.
-- Drawing over the same pixels twice is never seen, because the panel gets
-  the picture only at `present`. That holds with one buffer or two; the
-  core's copy after a flip means the GUI needn't know which.
-- The cost is a widget drawn again when only part of it was uncovered. It
-  is mostly solid fills and stamps, the core's fastest operations.
-
-Windows open, close and come to the front. Dragging one works by the same
-rule as a moving arrow, but nothing is tuned for it. The windows are one
-app's: several apps sharing the screen is a separate matter, and still
-out.
-
-- **Keyboard first.** The top window has the keys until it closes. Tab and
-  the arrows move and change, Enter or space presses, Escape goes back. An
-  item that is out of view is shown by Enter, not pressed. In a text field
-  letters, left/right, Home, End, Backspace and Delete edit; Enter runs the
-  field's action, or without one goes to the next item.
+Still out: several apps sharing the screen. The windows are one app's.
 
 What it asked of the drawing library:
 

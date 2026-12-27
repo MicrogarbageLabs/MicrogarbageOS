@@ -5,12 +5,13 @@
 #   host-headless      the same drawn off screen, for --shot with no desktop
 #   demo               demo.elf, the program it runs: things that move
 #   keys               keys.elf: type on it, with a USB keyboard
-#   panel              panel.elf: buttons, sliders, lists and windows (gui.h)
+#   panel              panel.elf: buttons, sliders, lists and windows (hxuui)
 #
 # host --shell runs 05_shell's shell and its programs: build those first.
 #
 # The window is hxui's (github.com/MicrogarbageLabs/hxui): get-hxui.sh fetches
-# its pinned release into deps/ first. The host links the kit's
+# its pinned release into deps/ first. panel's interface is hxuui's
+# (github.com/MicrogarbageLabs/hxuui): ../common/get-hxuui.sh. The host links the kit's
 # lib/<platform>/libmicrogarbage.a (in the repo, the library hxide builds:
 # hxide build release -t linux, or -t windows, at the top). Build All Targets,
 # then run the host (F5).
@@ -74,8 +75,8 @@ ldflags = --target=riscv32-unknown-elf -nostdlib -fuse-ld=lld -Wl,--gc-sections 
 name    = panel.elf
 main    = panel.c
 exclude = host.c display_hxui.c demo.c keys.c
-source  = ../common/guest/vm_runtime.c ../common/guest/gfx.c ../common/guest/input.c ../common/guest/gui.c
-incdir  = ../common/guest ../common/guest/include
+source  = ../common/guest/vm_runtime.c ../common/guest/gfx.c ../common/guest/input.c ../common/guest/hxuu_guest.c ../common/deps/hxuui/src/gui.c
+incdir  = ../common/guest ../common/guest/include ../common/deps/hxuui/include
 cc      = clang
 std.c   = gnu11                       # asm() in the syscall wrappers
 cflags  = --target=riscv32-unknown-elf -march=rv32imc -mabi=ilp32 -ffreestanding -ffunction-sections -fdata-sections

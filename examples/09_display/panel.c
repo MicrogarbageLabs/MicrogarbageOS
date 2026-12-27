@@ -1,5 +1,5 @@
 /* 09_display/panel.c — a small instrument's front panel: every object that
- * gui.h has, on whatever screen there is.
+ * hxuui has, on whatever screen there is.
  *
  * Tab and the arrows move and change, Enter presses, Escape goes back.
  * Nothing here says where anything goes, or draws anything but the trace:
@@ -8,7 +8,7 @@
  * Public domain (CC0). No warranty.
  */
 
-#include "gui.h"
+#include "hxuu_guest.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -44,36 +44,36 @@ static int wave_at(int phase) {
     return p < 128 ? v : -v;
 }
 
-static void draw_trace(GuiBox b) {
-    int mid = b.y + b.h / 2, high = b.h / 2 - 2 - gui_scale, last = 0;
-    gfx_rect(b.x, b.y, b.w, b.h, gui_colors.line);
-    for (int x = b.x + 2; x < b.x + b.w - 2; x += 4) gfx_pixel(x, mid, gui_colors.line);
+static void draw_trace(hxuu_surface *s, hxuu_box b) {
+    int mid = b.y + b.h / 2, high = b.h / 2 - 2 - hxuu_scale, last = 0;
+    hxuu_frame(s, b.x, b.y, b.w, b.h, hxuu_colors.line);
+    for (int x = b.x + 2; x < b.x + b.w - 2; x += 4) hxuu_pixel(s, x, mid, hxuu_colors.line);
     for (int x = 1; x < b.w - 1; x++) {
-        int y = mid - wave_at(x * 4 / gui_scale + g_time) * high / 256;
-        for (int k = 0; x > 1 && k < gui_scale; k++)         /* as thick as the letters */
-            gfx_line(b.x + x - 1, last + k, b.x + x, y + k, gui_colors.ink);
+        int y = mid - wave_at(x * 4 / hxuu_scale + g_time) * high / 256;
+        for (int k = 0; x > 1 && k < hxuu_scale; k++)         /* as thick as the letters */
+            hxuu_line(s, b.x + x - 1, last + k, b.x + x, y + k, hxuu_colors.ink);
         last = y;
     }
 }
 
 /* ---- the windows ---- */
 
-static void back(void) { gui_hide(0); }
+static void back(void) { hxuu_hide(0); }
 
 static void reset(void) {
     g_wave = 0; g_speed = 30; g_level = -65; g_run = 1;
-    gui_hide(0);
+    hxuu_hide(0);
 }
 
-GUI_DIALOG(ask, "Reset",
-    GUI_TEXT("Put everything back?", .align = GUI_CENTER),
-    GUI_BUTTON("Cancel", back),
-    GUI_BUTTON("Reset", reset, .beside = 1));
+HXUU_DIALOG(ask, "Reset",
+    HXUU_TEXT("Put everything back?", .align = HXUU_CENTER),
+    HXUU_BUTTON("Cancel", back),
+    HXUU_BUTTON("Reset", reset, .beside = 1));
 
 static void use_preset(void) {
     g_wave = g_presets[g_preset].wave;
     g_speed = g_presets[g_preset].speed;
-    gui_hide(0);
+    hxuu_hide(0);
 }
 
 static char g_name[sizeof g_names[0]];
@@ -86,53 +86,53 @@ static void save(void) {
     g_presets[g_preset].wave = g_wave;
     g_presets[g_preset].speed = g_speed;
     g_room = g_preset_count < PRESETS;
-    gui_hide(0);
+    hxuu_hide(0);
 }
 
-GUI_DIALOG(name_it, "Save as",
-    GUI_FIELD("Name", g_name, sizeof g_name, .action = save),
-    GUI_BUTTON("Cancel", back),
-    GUI_BUTTON("Save", save, .beside = 1, .enabled = &g_named));
+HXUU_DIALOG(name_it, "Save as",
+    HXUU_FIELD("Name", g_name, sizeof g_name, .action = save),
+    HXUU_BUTTON("Cancel", back),
+    HXUU_BUTTON("Save", save, .beside = 1, .enabled = &g_named));
 
-static void show_name_it(void) { g_name[0] = 0; gui_show(&name_it); }
+static void show_name_it(void) { g_name[0] = 0; hxuu_show(&name_it); }
 
-GUI_WINDOW(presets, "Presets",
-    GUI_LIST(&g_preset, k_presets, PRESETS, .length = &g_preset_count, .action = use_preset),
-    GUI_BUTTON("Back", back),
-    GUI_BUTTON("Save", show_name_it, .beside = 1, .enabled = &g_room));
+HXUU_WINDOW(presets, "Presets",
+    HXUU_LIST(&g_preset, k_presets, PRESETS, .length = &g_preset_count, .action = use_preset),
+    HXUU_BUTTON("Back", back),
+    HXUU_BUTTON("Save", show_name_it, .beside = 1, .enabled = &g_room));
 
-static const uint32_t k_therm_rows[16] = {     /* a byte a row, padded to four */
+static const uint8_t k_therm_rows[16] = {
     0x18, 0x24, 0x24, 0x24, 0x24, 0x3C, 0x3C, 0x3C, 0x3C, 0x7E, 0xFF, 0xFF, 0xFF, 0x7E, 0x3C, 0
 };
-static const GfxPicture k_therm = { k_therm_rows, 4, GFX_1BIT };
+static const hxuu_image k_therm = { k_therm_rows, 1, 8, 16, HXUU_1BIT };
 
-GUI_WINDOW(status, "Status",
-    GUI_ICON(&k_therm, 8, 16),
-    GUI_VALUE("", &g_heat, .beside = 1, .decimals = 1, .unit = " C", .scale = 2),
-    GUI_LINE(),
-    GUI_BAR("Load", &g_load, 0, 100),
-    GUI_VALUE("Preset", &g_preset, .names = k_presets, .length = &g_preset_count),
-    GUI_BUTTON("Back", back));
+HXUU_WINDOW(status, "Status",
+    HXUU_ICON(&k_therm),
+    HXUU_VALUE("", &g_heat, .beside = 1, .decimals = 1, .unit = " C", .scale = 2),
+    HXUU_LINE(),
+    HXUU_BAR("Load", &g_load, 0, 100),
+    HXUU_VALUE("Preset", &g_preset, .names = k_presets, .length = &g_preset_count),
+    HXUU_BUTTON("Back", back));
 
-static void show_presets(void) { gui_show(&presets); }
-static void show_status(void)  { gui_show(&status); }
-static void show_ask(void)     { gui_show(&ask); }
+static void show_presets(void) { hxuu_show(&presets); }
+static void show_status(void)  { hxuu_show(&status); }
+static void show_ask(void)     { hxuu_show(&ask); }
 
-GUI_WINDOW(front, "Signal",
-    GUI_CANVAS(draw_trace, &g_time),
-    GUI_CHOICE("Wave", &g_wave, k_waves, 4),
-    GUI_SLIDER("Speed", &g_speed, 0, 100),
-    GUI_NUMBER("Level", &g_level, -600, 60, .step = 5, .decimals = 1, .unit = " dB"),
-    GUI_CHECK("Run", &g_run),
-    GUI_BUTTON("Load", show_presets),
-    GUI_BUTTON("Info", show_status, .beside = 1),
-    GUI_BUTTON("Reset", show_ask, .beside = 1, .enabled = &g_run));
+HXUU_WINDOW(front, "Signal",
+    HXUU_CANVAS(draw_trace, &g_time),
+    HXUU_CHOICE("Wave", &g_wave, k_waves, 4),
+    HXUU_SLIDER("Speed", &g_speed, 0, 100),
+    HXUU_NUMBER("Level", &g_level, -600, 60, .step = 5, .decimals = 1, .unit = " dB"),
+    HXUU_CHECK("Run", &g_run),
+    HXUU_BUTTON("Load", show_presets),
+    HXUU_BUTTON("Info", show_status, .beside = 1),
+    HXUU_BUTTON("Reset", show_ask, .beside = 1, .enabled = &g_run));
 
 int main(void) {
-    int r = gui_open(), steps = 0;
+    int r = hxuu_guest_open(), steps = 0;
     if (r < 0) { printf("no display (%d)\n", r); return 1; }
-    gui_show(&front);
-    while (gui_step()) {
+    hxuu_show(&front);
+    while (hxuu_guest_step()) {
         g_named = g_name[0] != 0;
         if (++steps % 4) continue;               /* about 25 times a second */
         if (g_run) g_time += g_speed / 4;
@@ -141,6 +141,6 @@ int main(void) {
             g_heat = 200 + g_load / 3;
         }
     }
-    gui_close();
+    hxuu_guest_close();
     return 0;
 }

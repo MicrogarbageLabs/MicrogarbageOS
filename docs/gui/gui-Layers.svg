@@ -1,91 +1,100 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="1025" height="824" viewBox="20.00 20.00 1025.00 824.00" font-family="DejaVu Sans, DejaVu Sans, Segoe UI, Arial, Helvetica, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1498" height="824" viewBox="20.00 20.00 1498.00 824.00" font-family="DejaVu Sans, DejaVu Sans, Segoe UI, Arial, Helvetica, sans-serif">
 <title>Where the GUI sits</title>
-<rect x="20.00" y="20.00" width="1025.00" height="824.00" fill="#FFFFFF"/>
-<rect x="40.00" y="40.00" width="656.00" height="350.00" rx="3.00" fill="#FFFFFF" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="20.00" y="20.00" width="1498.00" height="824.00" fill="#FFFFFF"/>
+<rect x="40.00" y="40.00" width="1132.00" height="350.00" rx="3.00" fill="#FFFFFF" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
 <text x="52.00" y="59.42" font-size="13.0" fill="#1C2530" xml:space="preserve">Guest VM: one program, one ELF</text>
-<rect x="53.00" y="454.00" width="972.00" height="230.00" rx="3.00" fill="#FFFFFF" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="65.00" y="473.42" font-size="13.0" fill="#1C2530" xml:space="preserve">Host: native code</text>
-<polyline points="248.00,183.00 253.50,194.00 259.00,183.00" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="259.00,141.00 253.50,130.00 248.00,141.00" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="253.50,130.00 253.50,194.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="248.34,303.02 253.88,314.00 259.34,302.98" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="253.62,250.00 253.88,314.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="486.60,315.29 498.83,314.00 490.46,304.99" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="328.17,250.00 498.83,314.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="219.86,476.10 222.95,488.00 230.62,478.38" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="248.05,370.00 222.95,488.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="681.84,482.97 693.07,488.00 690.35,476.00" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="596.43,370.00 693.07,488.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="211.16,596.98 216.62,608.00 222.16,597.02" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="216.88,544.00 216.62,608.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="475.83,609.67 488.02,608.00 479.37,599.26" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="299.48,544.00 488.02,608.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="839.51,606.38 851.70,608.00 845.68,597.27" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="757.30,544.00 851.70,608.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="539.38,746.02 542.16,758.00 550.08,748.59" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="564.71,664.00 542.16,758.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="886.25,597.24 892.20,608.00 897.24,596.78" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
-<polyline points="877.35,253.00 892.20,608.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
-<polygon points="457.00,758.00 467.00,748.00 622.00,748.00 612.00,758.00" fill="#D9DBDE" stroke="#2E3A48" stroke-width="1.20" stroke-linejoin="round" stroke-linecap="round"/>
-<polygon points="612.00,758.00 622.00,748.00 622.00,814.00 612.00,824.00" fill="#D9DBDE" stroke="#2E3A48" stroke-width="1.20" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="457.00" y="758.00" width="155.00" height="66.00" fill="#F2F4F7" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="474.02" y="793.64" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">window or panel</text>
-<polygon points="740.00,187.00 750.00,177.00 1022.00,177.00 1012.00,187.00" fill="#D9DBDE" stroke="#2E3A48" stroke-width="1.20" stroke-linejoin="round" stroke-linecap="round"/>
-<polygon points="1012.00,187.00 1022.00,177.00 1022.00,243.00 1012.00,253.00" fill="#D9DBDE" stroke="#2E3A48" stroke-width="1.20" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="740.00" y="187.00" width="272.00" height="66.00" fill="#F2F4F7" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="757.23" y="222.64" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">USB keyboard, real or simulated</text>
-<rect x="62.00" y="74.00" width="383.00" height="56.00" rx="2.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="423.00" y="82.00" width="16.00" height="18.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="419.00" y="85.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="419.00" y="93.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="85.16" y="104.64" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">the app: its variables, windows and actions</text>
-<rect x="60.00" y="194.00" width="387.00" height="56.00" rx="2.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="425.00" y="202.00" width="16.00" height="18.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="421.00" y="205.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="421.00" y="213.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="83.01" y="224.64" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">gui.c: layout, focus, what changed, painting</text>
-<rect x="81.00" y="314.00" width="346.00" height="56.00" rx="2.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="405.00" y="322.00" width="16.00" height="18.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="401.00" y="325.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="401.00" y="333.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="104.42" y="344.64" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">gfx.c: drawing commands, text widths</text>
-<rect x="471.00" y="314.00" width="205.00" height="56.00" rx="2.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="654.00" y="322.00" width="16.00" height="18.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="650.00" y="325.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="650.00" y="333.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="494.36" y="344.64" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">input.c: key events</text>
-<rect x="96.00" y="488.00" width="242.00" height="56.00" rx="2.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="316.00" y="496.00" width="16.00" height="18.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="312.00" y="499.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="312.00" y="507.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="119.13" y="518.64" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">vm_host_gfx: SYS_GFX_*</text>
-<rect x="580.00" y="488.00" width="272.00" height="56.00" rx="2.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="830.00" y="496.00" width="16.00" height="18.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="826.00" y="499.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="826.00" y="507.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="603.01" y="518.64" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">vm_host_input: SYS_INPUT_*</text>
-<rect x="73.00" y="608.00" width="287.00" height="56.00" rx="2.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="338.00" y="616.00" width="16.00" height="18.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="334.00" y="619.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="334.00" y="627.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="96.02" y="638.64" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">gfx core: shapes, text, stamps</text>
-<rect x="404.00" y="608.00" width="333.00" height="56.00" rx="2.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="715.00" y="616.00" width="16.00" height="18.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="711.00" y="619.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="711.00" y="627.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="427.22" y="638.64" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">display: buffers, changed rectangles</text>
-<rect x="781.00" y="608.00" width="224.00" height="56.00" rx="2.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="983.00" y="616.00" width="16.00" height="18.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="979.00" y="619.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="979.00" y="627.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
-<text x="804.27" y="638.64" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">input: layouts, repeat</text>
-<rect x="109.90" y="153.90" width="287.21" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
-<text x="112.90" y="164.36" font-size="12.0" fill="#1C2530" xml:space="preserve">gui_step in; variables read, actions called back</text>
-<rect x="163.55" y="420.90" width="143.90" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
-<text x="166.55" y="431.36" font-size="12.0" fill="#1C2530" xml:space="preserve">ECALL: a command list</text>
-<rect x="622.98" y="420.90" width="43.54" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
-<text x="625.98" y="431.36" font-size="12.0" fill="#1C2530" xml:space="preserve">ECALL</text>
-<rect x="367.94" y="567.90" width="51.62" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
-<text x="370.94" y="578.36" font-size="12.0" fill="#1C2530" xml:space="preserve">present</text>
+<rect x="370.00" y="454.00" width="972.00" height="230.00" rx="3.00" fill="#FFFFFF" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="382.00" y="473.42" font-size="13.0" fill="#1C2530" xml:space="preserve">Host: native code</text>
+<polyline points="285.00,183.00 290.50,194.00 296.00,183.00" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="290.50,130.00 290.50,194.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="285.34,303.02 290.88,314.00 296.34,302.98" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="296.16,260.98 290.62,250.00 285.16,261.02" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="290.62,250.00 290.88,314.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="615.39,316.41 627.45,314.00 618.29,305.80" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="393.05,250.00 627.45,314.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="935.28,329.51 947.00,325.79 936.99,318.64" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="467.60,250.00 947.00,325.79" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="570.11,476.58 565.54,488.00 577.42,484.81" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="698.46,370.00 565.54,488.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1031.22,476.53 1035.66,488.00 1042.17,477.57" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1046.84,370.00 1035.66,488.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="528.16,596.98 533.62,608.00 539.16,597.02" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="533.88,544.00 533.62,608.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="792.83,609.67 805.02,608.00 796.37,599.26" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="616.48,544.00 805.02,608.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1156.51,606.38 1168.70,608.00 1162.68,597.27" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1074.30,544.00 1168.70,608.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="856.38,746.02 859.16,758.00 867.08,748.59" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="881.71,664.00 859.16,758.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1218.12,595.81 1219.78,608.00 1228.53,599.36" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="1340.74,253.00 1219.78,608.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="774.00,758.00 784.00,748.00 939.00,748.00 929.00,758.00" fill="#D9DBDE" stroke="#2E3A48" stroke-width="1.20" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="929.00,758.00 939.00,748.00 939.00,814.00 929.00,824.00" fill="#D9DBDE" stroke="#2E3A48" stroke-width="1.20" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="774.00" y="758.00" width="155.00" height="66.00" fill="#F2F4F7" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="791.02" y="793.64" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">window or panel</text>
+<polygon points="1216.00,187.00 1226.00,177.00 1498.00,177.00 1488.00,187.00" fill="#D9DBDE" stroke="#2E3A48" stroke-width="1.20" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1488.00,187.00 1498.00,177.00 1498.00,243.00 1488.00,253.00" fill="#D9DBDE" stroke="#2E3A48" stroke-width="1.20" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1216.00" y="187.00" width="272.00" height="66.00" fill="#F2F4F7" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1233.23" y="222.64" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">USB keyboard, real or simulated</text>
+<rect x="99.00" y="74.00" width="383.00" height="56.00" rx="2.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="460.00" y="82.00" width="16.00" height="18.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="456.00" y="85.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="456.00" y="93.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="122.16" y="104.64" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">the app: its variables, windows and actions</text>
+<rect x="69.00" y="314.00" width="444.00" height="56.00" rx="2.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="491.00" y="322.00" width="16.00" height="18.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="487.00" y="325.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="487.00" y="333.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="92.08" y="344.64" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">hxuui's gui.c: layout, focus, what changed, painting</text>
+<rect x="60.00" y="194.00" width="461.00" height="56.00" rx="2.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="499.00" y="202.00" width="16.00" height="18.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="495.00" y="205.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="495.00" y="213.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="83.14" y="224.64" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">hxuu_guest.c: hxuui's drawing and keys, by these two</text>
+<rect x="557.00" y="314.00" width="346.00" height="56.00" rx="2.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="881.00" y="322.00" width="16.00" height="18.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="877.00" y="325.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="877.00" y="333.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="580.42" y="344.64" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">gfx.c: drawing commands, text widths</text>
+<rect x="947.00" y="314.00" width="205.00" height="56.00" rx="2.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1130.00" y="322.00" width="16.00" height="18.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1126.00" y="325.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1126.00" y="333.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="970.36" y="344.64" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">input.c: key events</text>
+<rect x="413.00" y="488.00" width="242.00" height="56.00" rx="2.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="633.00" y="496.00" width="16.00" height="18.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="629.00" y="499.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="629.00" y="507.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="436.13" y="518.64" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">vm_host_gfx: SYS_GFX_*</text>
+<rect x="897.00" y="488.00" width="272.00" height="56.00" rx="2.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1147.00" y="496.00" width="16.00" height="18.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1143.00" y="499.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1143.00" y="507.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="920.01" y="518.64" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">vm_host_input: SYS_INPUT_*</text>
+<rect x="390.00" y="608.00" width="287.00" height="56.00" rx="2.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="655.00" y="616.00" width="16.00" height="18.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="651.00" y="619.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="651.00" y="627.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="413.02" y="638.64" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">gfx core: shapes, text, stamps</text>
+<rect x="721.00" y="608.00" width="333.00" height="56.00" rx="2.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1032.00" y="616.00" width="16.00" height="18.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1028.00" y="619.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1028.00" y="627.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="744.22" y="638.64" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">display: buffers, changed rectangles</text>
+<rect x="1098.00" y="608.00" width="224.00" height="56.00" rx="2.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1300.00" y="616.00" width="16.00" height="18.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1296.00" y="619.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="1296.00" y="627.00" width="9.00" height="4.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="1121.27" y="638.64" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">input: layouts, repeat</text>
+<rect x="236.78" y="153.90" width="107.44" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="239.78" y="164.36" font-size="12.0" fill="#1C2530" xml:space="preserve">hxuu_guest_step</text>
+<rect x="135.25" y="273.90" width="310.99" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="138.25" y="284.36" font-size="12.0" fill="#1C2530" xml:space="preserve">keys in; drawing out, variables read, actions called</text>
+<rect x="560.05" y="420.90" width="143.90" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="563.05" y="431.36" font-size="12.0" fill="#1C2530" xml:space="preserve">ECALL: a command list</text>
+<rect x="1019.48" y="420.90" width="43.54" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="1022.48" y="431.36" font-size="12.0" fill="#1C2530" xml:space="preserve">ECALL</text>
+<rect x="684.94" y="567.90" width="51.62" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="687.94" y="578.36" font-size="12.0" fill="#1C2530" xml:space="preserve">present</text>
 </svg>

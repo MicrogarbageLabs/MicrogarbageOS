@@ -2,7 +2,8 @@
 # package-guest-sdk.sh — assemble a standalone, copyable guest SDK bundle.
 #
 # Vendors the shared guest runtime + host-hook headers + mini-libc +
-# guest.ld + the guest-safe containers/math into one self-contained
+# guest.ld + the guest-safe containers/math + hxuui (its release, fetched by
+# get-hxuui.sh if it isn't here yet) into one self-contained
 # directory, alongside a skeleton main.c and its hxide project. The result
 # can be copied anywhere and built with hxide alone (its release has clang
 # and lld with it).
@@ -17,6 +18,9 @@ SDK="$REPO_ROOT/examples/common/guest"
 TMPL="$REPO_ROOT/examples/common/guest_template"
 OUT="${1:-$REPO_ROOT/build/guest_sdk}"
 
+HXUUI="$REPO_ROOT/examples/common/deps/hxuui"
+[ -d "$HXUUI" ] || "$REPO_ROOT/examples/common/get-hxuui.sh"
+
 rm -rf "$OUT"
 mkdir -p "$OUT/include/containers" "$OUT/include/math" "$OUT/include/gfx" "$OUT/include/input" \
          "$OUT/src/containers" "$OUT/src/math"
@@ -28,9 +32,11 @@ cp "$TMPL/main.c" "$TMPL/app.hxproj" "$TMPL/README.md" "$OUT/"
 cp "$REPO_ROOT/examples/common/guest.ld" "$OUT/guest.ld"
 
 # SDK: host-hook headers + mini-libc headers + runtime sources.
-cp "$SDK/vm_runtime.h" "$SDK/audio.h" "$SDK/tui.h" "$SDK/fs.h" "$SDK/gfx.h" "$SDK/input.h" "$SDK/gui.h" "$OUT/include/"
+cp "$SDK/vm_runtime.h" "$SDK/audio.h" "$SDK/tui.h" "$SDK/fs.h" "$SDK/gfx.h" "$SDK/input.h" "$SDK/hxuu_guest.h" "$OUT/include/"
 cp "$SDK"/include/*.h "$OUT/include/"
-cp "$SDK/vm_runtime.c" "$SDK/tui.c" "$SDK/gfx.c" "$SDK/input.c" "$SDK/gui.c" "$OUT/src/"
+cp "$SDK/vm_runtime.c" "$SDK/tui.c" "$SDK/gfx.c" "$SDK/input.c" "$SDK/hxuu_guest.c" "$OUT/src/"
+cp "$HXUUI"/include/*.h "$OUT/include/"
+cp "$HXUUI/src/gui.c" "$OUT/src/hxuui_gui.c"     # drawn by hxuu_guest.c
 cp "$REPO_ROOT"/include/gfx/gfx_list.h "$REPO_ROOT"/include/gfx/gfx_widths.h "$OUT/include/gfx/"
 cp "$REPO_ROOT/include/input/input_events.h" "$OUT/include/input/"
 cp "$SDK/mg_math.c" "$OUT/src/"     # math.h's functions: for hard-float apps (app.hxproj says how)

@@ -24,6 +24,7 @@ kind    = lib
 std.c   = c11
 cflags  = -Wall -Wextra -Wpedantic
 incdir  = include ../hxci/include
+incdir  = examples/common/deps/hxuui/include   # for test_hxuu_guest.c; examples/common/get-hxuui.sh fetches it
 test    = src/*/tests/**
 exclude = examples/ docs/ boards/ tests/vm_jit/   # projects of their own
 exclude = src/host/platform_stub.c   # a template for porting to a new target, not part of a build

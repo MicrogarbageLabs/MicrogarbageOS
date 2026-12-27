@@ -37,9 +37,11 @@ from this repo — there is no external library to download.
 
 There are two hxide projects: `shell.hxproj` (the host, for Linux and
 Windows, and the shell) and `host_files_src/apps.hxproj` (the programs to
-run from the shell, one target each). In this folder:
+run from the shell, one target each). One program, `panel`, needs
+[hxuui](https://github.com/MicrogarbageLabs/hxuui)'s release, fetched once. In this folder:
 
 ```
+../common/get-hxuui.sh
 hxide build --all-targets
 (cd host_files_src && hxide dist)
 ./dist/host/debug/host dist/shell/debug/shell.elf --host-fs=host_files_src/dist/packages/host_files

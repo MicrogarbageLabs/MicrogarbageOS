@@ -271,6 +271,7 @@ from examples/05_shell, so build those first:
 ```sh
 hxide build release -t cm7                                   # in the top folder
 (cd examples/05_shell && hxide build release -t shell)
+examples/common/get-hxuui.sh                                 # once
 (cd examples/05_shell/host_files_src && hxide build release --all-targets)
 (cd boards/nucleo-h745/bench && hxide build release --all-targets)   # the native benchmarks
 ```

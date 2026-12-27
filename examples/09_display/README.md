@@ -7,10 +7,12 @@ to 1024x1024.
 ## Build and run
 
 The window is drawn by [hxui](https://github.com/MicrogarbageLabs/hxui).
-Fetch its release once, then build:
+The front panel's interface is [hxuui](https://github.com/MicrogarbageLabs/hxuui)'s.
+Fetch their releases once, then build:
 
 ```
 ./get-hxui.sh
+../common/get-hxuui.sh
 hxide build --all-targets
 ./dist/host/debug/display
 ```
@@ -71,9 +73,9 @@ is a notepad to type on, `panel.elf` an instrument's front panel.
   different goes to the panel. `--changed` shows it, and with `--bus` you
   see what it's worth: 320x240 in colour at 10 MHz runs at about 8 frames
   a second with `--buffers=1`, and 27 with two.
-- **A graphical interface** (`panel.c`, with `../common/guest/gui.h`):
-  buttons, sliders, lists, text fields and windows, declared as a list of
-  items that show the program's variables. It is made for 1-bit screens and
+- **A graphical interface** (`panel.c`, with hxuui and
+  `../common/guest/hxuu_guest.h`): buttons, sliders, lists, text fields and
+  windows, declared as a list of items that show the program's variables. It is made for 1-bit screens and
   lays itself out for any size, with letters twice as big from 320x200 up
   (`--letters=N` says what the screen needs); `--color` gives the same
   shapes in colour.

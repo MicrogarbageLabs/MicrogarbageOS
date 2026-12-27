@@ -43,6 +43,8 @@ build_libs() {
 build_examples() {
     local config=${1:-release} d
     build_libs
+    # The programs with a graphical interface compile hxuui's pinned release in.
+    [ -d examples/common/deps/hxuui ] || examples/common/get-hxuui.sh
     # 09_display's window is hxui's: its pinned release.
     [ -d examples/09_display/deps ] || examples/09_display/get-hxui.sh
     for d in $EXAMPLES; do

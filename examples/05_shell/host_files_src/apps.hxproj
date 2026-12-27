@@ -82,6 +82,7 @@ main    = tuidemo.c
 exclude = *.c !tuidemo.c
 
 # 09_display's guests, for a host with a pixel display (09_display's --shell).
+# panel's interface is hxuui's: ../../common/get-hxuui.sh fetches it.
 [target gfxdemo]
 name    = gfxdemo.elf
 incdir  = ../../../include
@@ -96,8 +97,8 @@ exclude = *.c
 
 [target panel]
 name    = panel.elf
-incdir  = ../../../include
-source  = ../../09_display/panel.c ../../common/guest/gfx.c ../../common/guest/input.c ../../common/guest/gui.c
+incdir  = ../../../include ../../common/deps/hxuui/include
+source  = ../../09_display/panel.c ../../common/guest/gfx.c ../../common/guest/input.c ../../common/guest/hxuu_guest.c ../../common/deps/hxuui/src/gui.c
 exclude = *.c
 
 [package apps]

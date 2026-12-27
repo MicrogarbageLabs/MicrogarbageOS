@@ -1,5 +1,5 @@
 hxuml 1
-# The guest GUI library (examples/common/guest/gui.h), one view a sheet.
+# hxuui on a guest's display (examples/common/guest/hxuu_guest.h), one view a sheet.
 # Edit in hxuml; export as docs/gui.md says.
 
 sheet "Layers"
@@ -9,7 +9,8 @@ layout down
 
 node Guest rect "Guest VM: one program, one ELF"
 node App component "the app: its variables, windows and actions" in Guest
-node Gui component "gui.c: layout, focus, what changed, painting" in Guest
+node Gui component "hxuui's gui.c: layout, focus, what changed, painting" in Guest
+node Port component "hxuu_guest.c: hxuui's drawing and keys, by these two" in Guest
 node Gfx component "gfx.c: drawing commands, text widths" in Guest
 node Input component "input.c: key events" in Guest
 
@@ -23,9 +24,10 @@ node Keys component "input: layouts, repeat" in Host
 node Panel node "window or panel"
 node Kbd node "USB keyboard, real or simulated"
 
-edge App <-> Gui "gui_step in; variables read, actions called back"
-edge Gui -> Gfx
-edge Gui -> Input
+edge App -> Port "hxuu_guest_step"
+edge Port <-> Gui "keys in; drawing out, variables read, actions called"
+edge Port -> Gfx
+edge Port -> Input
 edge Gfx -> HGfx "ECALL: a command list"
 edge Input -> HIn "ECALL"
 edge HGfx -> Core
@@ -34,86 +36,17 @@ edge HIn -> Keys
 edge Disp -> Panel
 edge Kbd -> Keys
 
-sheet "Structures"
-title "What the app declares, and what the library remembers"
-diagram class
-
-node Stack class "g_stack"
-| the open windows, back to front
-| at most GUI_MAX_WINDOWS (6)
-
-node Win class "GuiWindow"
-| + title, count
-| + dialog, stay, place
-| - box, tall, split, scroll
-| - focus, cursor, from
-| - seen: hash of the title
-
-node Item class "GuiItem" stereo "const"
-| + kind, beside, align, scale
-| + text, unit, decimals
-| + min, max, step
-| + names, length, accept
-| + width, height, picture
-
-node State class "GuiState"
-| - box: place in the window
-| - row, top
-| - seen: hash of what was drawn
-
-node Vars class "the app's variables"
-| int volume
-| int enabled
-| char name[16]
-
-node Code class "the app's functions"
-|--
-| + action()
-| + draw(GuiBox)
-
-edge Stack o-- Win "points to" head "0..6"
-edge Win *-- Item head "count"
-edge Win *-- State head "count"
-edge Item -> Vars "value, typed, enabled"
-edge Item -> Code "action, draw"
-
-sheet "Step"
-title "One gui_step"
-diagram activity
-
-node S start
-node Keys action "for each key waiting: on_key, then look"
-node Open choice
-node Gone end
-node Look action "look: hash each item, mark those that differ"
-node Dirty choice
-node Paint action "paint each marked rectangle, then gfx_present"
-node Idle action "draw nothing, send nothing"
-node Sleep action "sleep 10 ticks"
-node E end "return 1"
-
-edge S -> Keys
-edge Keys -> Open
-edge Open -> Look "[one open]"
-edge Open -> Gone "[none: return 0]"
-edge Look -> Dirty
-edge Dirty -> Paint "[marked]"
-edge Dirty -> Idle "[nothing marked]"
-edge Paint -> Sleep
-edge Idle -> Sleep
-edge Sleep -> E
-
 sheet "Key to pixels"
 title "Right arrow on a slider"
 diagram sequence
 
 node App lifeline "app"
-node Gui lifeline "gui.c"
+node Gui lifeline "hxuui, hxuu_guest.c"
 node Gfx lifeline "gfx.c"
 node Host lifeline "host: gfx core, display"
 node Panel lifeline "panel"
 
-edge App => Gui "gui_step()" id a
+edge App => Gui "hxuu_guest_step()" id a
 edge Gui => Gui "on_key: volume 40 to 41" id b
 edge Gui => App "action(), if it has one" id c
 edge App ..> Gui "returns" id d

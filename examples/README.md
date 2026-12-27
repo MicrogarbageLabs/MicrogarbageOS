@@ -39,7 +39,7 @@ their paths as arguments.
 | `06_scheduler`  | The **preemptive** scheduler on its own: round-robin and strict-priority time slicing over native tasks. No guests. |
 | `07_vm_task`    | One guest running *as* a preemptive task, time-sliced against a native task. |
 | `08_rtos_demo`  | **Several** guests running at once as preemptive tasks; the systick interleaves their output. Built on the guest runtime. |
-| `09_display`    | A small pixel display, 1-bit or 256 colours, in a window: a guest draws shapes, text and vectors that move, and another takes typing from a USB keyboard. `--shell` runs `05_shell`'s shell on it, a device that needs no PC. Needs hxui's release: `get-hxui.sh` there fetches it. |
+| `09_display`    | A small pixel display, 1-bit or 256 colours, in a window: a guest draws shapes, text and vectors that move, and another takes typing from a USB keyboard. `--shell` runs `05_shell`'s shell on it, a device that needs no PC. Needs hxui's and hxuui's releases: `get-hxui.sh` there and `common/get-hxuui.sh` fetch them. |
 
 ## Shared bits
 

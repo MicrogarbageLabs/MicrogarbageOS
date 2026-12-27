@@ -236,7 +236,7 @@ MicrogarbageOS/
 │   ├── 01_hello … 08_rtos_demo   ← embedding the kernel, step by step
 │   ├── 05_shell/           ← the shell host and the shell (the OS as a program)
 │   ├── 09_display/         ← a device in a window: a small pixel display, a USB keyboard, the shell on them
-│   └── common/             ← the app SDK (vm_runtime, tui, gfx, input, audio, fs) and linker script
+│   └── common/             ← the app SDK (vm_runtime, tui, gfx, input, audio, fs, hxuui) and linker script
 └── docs/                   ← design notes: scheduler, IPC, transports, trashfs, audio
 ```
 
@@ -246,7 +246,8 @@ An app is a freestanding RV32IMC C program linked with
 `examples/common/guest.ld`, or RV32IMFDC (`-march=rv32imfdc
 -mabi=ilp32d`) to use the VM's floating point. `examples/common/guest/`
 is the SDK: `vm_runtime.h` (syscalls), `fs.h`, `tui.h`, `gfx.h`,
-`input.h`, `gui.h`, `audio.h`, a small libc (`stdio.h`, `stdlib.h`, `string.h`, `time.h`), and for
+`input.h`, `hxuu_guest.h` ([hxuui](https://github.com/MicrogarbageLabs/hxuui)'s windows, fetched by
+`examples/common/get-hxuui.sh`), `audio.h`, a small libc (`stdio.h`, `stdlib.h`, `string.h`, `time.h`), and for
 hard-float apps a math library (`math.h`, `mg_math.c`).
 `examples/common/guest_template/` is a starting point (the dev kit's
 `guest-sdk/`), and `examples/05_shell/host_files_src/` has a dozen small
