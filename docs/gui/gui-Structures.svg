@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="502" height="665" viewBox="20.00 20.00 502.00 665.00" font-family="DejaVu Sans, DejaVu Sans, Segoe UI, Arial, Helvetica, sans-serif">
+<title>What the app declares, and what the library remembers</title>
+<rect x="20.00" y="20.00" width="502.00" height="665.00" fill="#FFFFFF"/>
+<polygon points="149.00,116.00 155.50,127.00 149.00,138.00 142.50,127.00" fill="#FFFFFF" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="149.00,138.00 149.00,180.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="149.16,305.00 155.69,315.98 149.22,327.00 142.69,316.02" fill="#2E3A48" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="149.22,327.00 149.32,369.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="227.28,305.00 239.94,306.78 244.48,318.73 231.83,316.94" fill="#2E3A48" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="244.48,318.73 336.26,392.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="143.66,560.98 149.13,572.00 154.66,561.02" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="149.31,508.00 149.13,572.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="294.88,571.94 306.80,575.00 302.09,563.64" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="229.59,508.00 306.80,575.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="40.00" y="40.00" width="218.00" height="76.00" rx="2.00" fill="#FFF8E6" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="121.56" y="59.42" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">g_stack</text>
+<polyline points="40.00,71.55 258.00,71.55" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="50.00" y="88.01" font-size="12.0" fill="#1C2530" xml:space="preserve">the open windows, back to front</text>
+<text x="50.00" y="104.21" font-size="12.0" fill="#1C2530" xml:space="preserve">at most GUI_MAX_WINDOWS (6)</text>
+<rect x="67.00" y="180.00" width="164.00" height="125.00" rx="2.00" fill="#FFF8E6" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="107.66" y="199.41" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">GuiWindow</text>
+<polyline points="67.00,211.55 231.00,211.55" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="77.00" y="228.01" font-size="12.0" fill="#1C2530" xml:space="preserve">+ title, count</text>
+<text x="77.00" y="244.21" font-size="12.0" fill="#1C2530" xml:space="preserve">+ dialog, stay, place</text>
+<text x="77.00" y="260.41" font-size="12.0" fill="#1C2530" xml:space="preserve">- box, tall, split, scroll</text>
+<text x="77.00" y="276.61" font-size="12.0" fill="#1C2530" xml:space="preserve">- focus, cursor, from</text>
+<text x="77.00" y="292.81" font-size="12.0" fill="#1C2530" xml:space="preserve">- seen: hash of the title</text>
+<rect x="56.00" y="369.00" width="187.00" height="139.00" rx="2.00" fill="#FFF8E6" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="128.86" y="386.03" font-size="10.5" fill="#1C2530" xml:space="preserve">«const»</text>
+<text x="120.60" y="402.59" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">GuiItem</text>
+<polyline points="56.00,414.72 243.00,414.72" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="66.00" y="431.18" font-size="12.0" fill="#1C2530" xml:space="preserve">+ kind, beside, align, scale</text>
+<text x="66.00" y="447.38" font-size="12.0" fill="#1C2530" xml:space="preserve">+ text, unit, decimals</text>
+<text x="66.00" y="463.58" font-size="12.0" fill="#1C2530" xml:space="preserve">+ min, max, step</text>
+<text x="66.00" y="479.79" font-size="12.0" fill="#1C2530" xml:space="preserve">+ names, length, accept</text>
+<text x="66.00" y="495.99" font-size="12.0" fill="#1C2530" xml:space="preserve">+ width, height, picture</text>
+<rect x="287.00" y="392.00" width="215.00" height="93.00" rx="2.00" fill="#FFF8E6" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="362.62" y="411.42" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">GuiState</text>
+<polyline points="287.00,423.55 502.00,423.55" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="297.00" y="440.01" font-size="12.0" fill="#1C2530" xml:space="preserve">- box: place in the window</text>
+<text x="297.00" y="456.21" font-size="12.0" fill="#1C2530" xml:space="preserve">- row, top</text>
+<text x="297.00" y="472.41" font-size="12.0" fill="#1C2530" xml:space="preserve">- seen: hash of what was drawn</text>
+<rect x="67.00" y="572.00" width="164.00" height="93.00" rx="2.00" fill="#FFF8E6" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="79.18" y="591.42" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">the app's variables</text>
+<polyline points="67.00,603.55 231.00,603.55" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="77.00" y="620.01" font-size="12.0" fill="#1C2530" xml:space="preserve">int volume</text>
+<text x="77.00" y="636.21" font-size="12.0" fill="#1C2530" xml:space="preserve">int enabled</text>
+<text x="77.00" y="652.41" font-size="12.0" fill="#1C2530" xml:space="preserve">char name[16]</text>
+<rect x="275.00" y="575.00" width="165.00" height="88.00" rx="2.00" fill="#FFF8E6" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="287.05" y="594.42" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">the app's functions</text>
+<polyline points="275.00,606.55 440.00,606.55" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="275.00,618.55 440.00,618.55" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="285.00" y="635.01" font-size="12.0" fill="#1C2530" xml:space="preserve">+ action()</text>
+<text x="285.00" y="651.21" font-size="12.0" fill="#1C2530" xml:space="preserve">+ draw(GuiBox)</text>
+<rect x="119.64" y="139.90" width="58.72" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="122.64" y="150.36" font-size="12.0" fill="#1C2530" xml:space="preserve">points to</text>
+<text x="159.00" y="165.94" font-size="10.5" fill="#1C2530" xml:space="preserve">0..6</text>
+<text x="159.28" y="354.91" font-size="10.5" fill="#1C2530" xml:space="preserve">count</text>
+<text x="329.99" y="376.14" font-size="10.5" fill="#1C2530" xml:space="preserve">count</text>
+<rect x="80.84" y="531.90" width="136.75" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="83.84" y="542.36" font-size="12.0" fill="#1C2530" xml:space="preserve">value, typed, enabled</text>
+<rect x="228.05" y="533.40" width="80.29" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="231.05" y="543.86" font-size="12.0" fill="#1C2530" xml:space="preserve">action, draw</text>
+</svg>

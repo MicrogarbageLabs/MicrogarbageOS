@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="834" height="770" viewBox="20.00 20.00 834.00 770.00" font-family="DejaVu Sans, DejaVu Sans, Segoe UI, Arial, Helvetica, sans-serif">
+<title>One gui_step</title>
+<rect x="20.00" y="20.00" width="834.00" height="770.00" fill="#FFFFFF"/>
+<polyline points="180.16,114.97 185.61,126.00 191.16,115.03" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="185.94,62.00 185.61,126.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="180.35,219.12 185.91,230.09 191.35,219.07" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="185.60,166.00 185.91,230.09" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="348.97,332.26 361.27,332.00 353.68,322.32" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="198.89,255.11 361.27,332.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="180.50,329.00 186.00,340.00 191.50,329.00" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="186.00,268.00 186.00,340.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="397.65,425.07 403.09,436.09 408.65,425.12" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="403.40,372.00 403.09,436.09" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="397.50,527.00 403.00,538.00 408.50,527.00" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="403.00,474.00 403.00,538.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="651.13,539.90 663.28,538.00 654.47,529.42" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="417.41,459.59 663.28,538.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="521.62,640.69 533.85,642.00 527.56,631.43" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="434.15,578.00 533.85,642.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="602.22,631.41 595.96,642.00 608.19,640.65" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="695.04,578.00 595.96,642.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="559.50,735.00 565.00,746.00 570.50,735.00" fill="none" stroke="#2E3A48" stroke-width="1.40" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="565.00,682.00 565.00,746.00" fill="none" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<ellipse cx="186.00" cy="51.00" rx="11.00" ry="11.00" fill="#1C2530" stroke="none"/>
+<rect x="40.00" y="126.00" width="291.00" height="40.00" rx="14.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="58.12" y="148.64" font-size="13.0" fill="#1C2530" xml:space="preserve">for each key waiting: on_key, then look</text>
+<polygon points="186.00,230.00 205.00,249.00 186.00,268.00 167.00,249.00" fill="#FFF8E6" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<ellipse cx="186.00" cy="352.00" rx="12.00" ry="12.00" fill="#FFFFFF" stroke="#2E3A48" stroke-width="1.50" stroke-linejoin="round" stroke-linecap="round"/>
+<ellipse cx="186.00" cy="352.00" rx="7.00" ry="7.00" fill="#1C2530" stroke="none"/>
+<rect x="242.00" y="332.00" width="323.00" height="40.00" rx="14.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="260.13" y="354.64" font-size="13.0" fill="#1C2530" xml:space="preserve">look: hash each item, mark those that differ</text>
+<polygon points="403.00,436.00 422.00,455.00 403.00,474.00 384.00,455.00" fill="#FFF8E6" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="232.00" y="538.00" width="342.00" height="40.00" rx="14.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="250.01" y="560.64" font-size="13.0" fill="#1C2530" xml:space="preserve">paint each marked rectangle, then gfx_present</text>
+<rect x="618.00" y="538.00" width="216.00" height="40.00" rx="14.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="636.37" y="560.64" font-size="13.0" fill="#1C2530" xml:space="preserve">draw nothing, send nothing</text>
+<rect x="502.00" y="642.00" width="126.00" height="40.00" rx="14.00" fill="#EAF2FE" stroke="#2E3A48" stroke-width="1.30" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="520.20" y="664.64" font-size="13.0" fill="#1C2530" xml:space="preserve">sleep 10 ticks</text>
+<ellipse cx="565.00" cy="758.00" rx="12.00" ry="12.00" fill="#FFFFFF" stroke="#2E3A48" stroke-width="1.50" stroke-linejoin="round" stroke-linecap="round"/>
+<ellipse cx="565.00" cy="758.00" rx="7.00" ry="7.00" fill="#1C2530" stroke="none"/>
+<text x="583.00" y="760.36" font-size="12.0" fill="#1C2530" xml:space="preserve">return 1</text>
+<rect x="244.35" y="285.45" width="71.46" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="247.35" y="295.91" font-size="12.0" fill="#1C2530" xml:space="preserve">[one open]</text>
+<rect x="135.35" y="295.90" width="101.30" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="138.35" y="306.36" font-size="12.0" fill="#1C2530" xml:space="preserve">[none: return 0]</text>
+<rect x="372.57" y="497.90" width="60.86" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="375.57" y="508.36" font-size="12.0" fill="#1C2530" xml:space="preserve">[marked]</text>
+<rect x="485.10" y="490.70" width="110.49" height="16.20" rx="3.00" fill="#FFFFFF" fill-opacity="0.902" stroke="none"/>
+<text x="488.10" y="501.16" font-size="12.0" fill="#1C2530" xml:space="preserve">[nothing marked]</text>
+</svg>
