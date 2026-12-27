@@ -59,6 +59,10 @@ typedef struct VmHostTransport {
 
     /* Transport-private state. */
     void *ctx;
+
+    /* The terminal's size in characters, false if it isn't known.
+     * May be NULL. SYS_TTY_SIZE and the TUI ask. */
+    bool (*size)(VmHostTransport *t, int *rows, int *cols);
 } VmHostTransport;
 ```
 
@@ -181,6 +185,12 @@ PuTTY sends each keystroke raw and the shell behaves correctly.
 renders mouse/color poorly; PuTTY configured as above is the better
 interactive client.
 
+### The device's own screen and keyboard
+
+`vm/vm_host_term.h`: a terminal drawn on a pixel display and typed on with a
+USB keyboard. See [terminal.md](terminal.md). The only one that knows its
+`size`. `examples/09_display --shell` uses it.
+
 ## Comparison
 
 | Transport | Platforms       | Network? | TTY semantics | Multi? | Use case                        |
@@ -188,6 +198,7 @@ interactive client.
 | stdio     | all             | no       | inherited     | no     | default; running from a shell   |
 | pty       | POSIX           | no       | real          | no     | screen/minicom on Linux         |
 | tcp       | all             | yes      | none          | yes    | PuTTY/nc; remote + N-session    |
+| screen    | all             | no       | its own       | no     | a device that needs no PC       |
 
 ## Adding a new transport
 

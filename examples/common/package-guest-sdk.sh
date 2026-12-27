@@ -18,7 +18,7 @@ TMPL="$REPO_ROOT/examples/common/guest_template"
 OUT="${1:-$REPO_ROOT/build/guest_sdk}"
 
 rm -rf "$OUT"
-mkdir -p "$OUT/include/containers" "$OUT/include/math" \
+mkdir -p "$OUT/include/containers" "$OUT/include/math" "$OUT/include/gfx" "$OUT/include/input" \
          "$OUT/src/containers" "$OUT/src/math"
 
 # Template: skeleton main.c, its hxide project, README.
@@ -28,9 +28,11 @@ cp "$TMPL/main.c" "$TMPL/app.hxproj" "$TMPL/README.md" "$OUT/"
 cp "$REPO_ROOT/examples/common/guest.ld" "$OUT/guest.ld"
 
 # SDK: host-hook headers + mini-libc headers + runtime sources.
-cp "$SDK/vm_runtime.h" "$SDK/audio.h" "$SDK/tui.h" "$SDK/fs.h" "$OUT/include/"
+cp "$SDK/vm_runtime.h" "$SDK/audio.h" "$SDK/tui.h" "$SDK/fs.h" "$SDK/gfx.h" "$SDK/input.h" "$SDK/gui.h" "$OUT/include/"
 cp "$SDK"/include/*.h "$OUT/include/"
-cp "$SDK/vm_runtime.c" "$SDK/tui.c" "$OUT/src/"
+cp "$SDK/vm_runtime.c" "$SDK/tui.c" "$SDK/gfx.c" "$SDK/input.c" "$SDK/gui.c" "$OUT/src/"
+cp "$REPO_ROOT"/include/gfx/gfx_list.h "$REPO_ROOT"/include/gfx/gfx_widths.h "$OUT/include/gfx/"
+cp "$REPO_ROOT/include/input/input_events.h" "$OUT/include/input/"
 cp "$SDK/mg_math.c" "$OUT/src/"     # math.h's functions: for hard-float apps (app.hxproj says how)
 
 # Guest-safe tools: containers + math (headers + sources).

@@ -187,7 +187,7 @@
 <text x="412.24" y="861.42" font-size="13.0" font-weight="bold" fill="#1C2530" xml:space="preserve">VmEcallRouter</text>
 <polyline points="351.00,873.55 581.00,873.55" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
 <text x="361.00" y="890.01" font-size="12.0" fill="#1C2530" xml:space="preserve">- linux_slots[256]: 0..255</text>
-<text x="361.00" y="906.21" font-size="12.0" fill="#1C2530" xml:space="preserve">- vm_slots[256]: 1024..1279</text>
+<text x="361.00" y="906.21" font-size="12.0" fill="#1C2530" xml:space="preserve">- vm_slots[288]: 1024..1311</text>
 <text x="361.00" y="922.41" font-size="12.0" fill="#1C2530" xml:space="preserve">- fallback</text>
 <polyline points="351.00,934.15 581.00,934.15" fill="none" stroke="#2E3A48" stroke-width="1.00" stroke-linejoin="round" stroke-linecap="round"/>
 <text x="361.00" y="950.61" font-size="12.0" fill="#1C2530" xml:space="preserve">+ vm_ecall_register(n, handler)</text>

@@ -51,7 +51,11 @@ jobs:
         run: ../hxide/toolchain/bin/x86_64-w64-mingw32-gcc -std=c99 -O2 -static -o hxci.exe $(ls src/*.c | grep -v plat_posix)
 
       - name: Install the FAT tools (hxFAT's compatibility tests)
-        run: sudo apt-get install -y --no-install-recommends dosfstools mtools exfatprogs
+        # The runner's package list can name versions the mirrors have dropped,
+        # so it is refreshed first (for the later install too).
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dosfstools mtools exfatprogs
 
       - name: Build the library and the examples
         working-directory: MicrogarbageOS
@@ -87,7 +91,8 @@ jobs:
           cd MicrogarbageOS
           tar cf ../win/tests.tar build/windows*/debug/*.exe \
             examples/01_hello/dist/*/release/*.elf examples/02_counter/dist/*/release/*.elf \
-            examples/04_keydump/dist/*/release/*.elf
+            examples/04_keydump/dist/*/release/*.elf examples/05_shell/dist/*/release/*.elf \
+            examples/09_display/dist/*/release/*.elf
       - uses: actions/upload-artifact@v7
         with:
           name: windows-tests

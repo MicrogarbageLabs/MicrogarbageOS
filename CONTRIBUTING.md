@@ -101,7 +101,7 @@ them sanitized (`hxide test san -t linux`, as CI does) and run
 the `san` config before pushing a change to C code. The VM tests that load real
 guest ELFs skip themselves until their examples are built
 (`ci/build.sh examples`, or `hxide build release --all-targets` in
-`examples/01_hello`, `02_counter` and `04_keydump`).
+`examples/01_hello`, `02_counter`, `04_keydump`, `05_shell` and `09_display`).
 
 A test file goes in the target whose kernel build it needs: most in
 `linux`/`windows`, the preemptive scheduler's in `*-presched`, the

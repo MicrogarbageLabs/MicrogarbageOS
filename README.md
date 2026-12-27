@@ -157,7 +157,7 @@ Each example is an hxide project of its own, its hosts and its RISC-V
 guests (clang and lld cross-compile them; no RISC-V gcc needed): see
 [examples/README.md](examples/README.md). The OS itself, the shell host
 and `shell.elf`, is `examples/05_shell`. The VM's tests load the guests
-of 01_hello, 02_counter and 04_keydump from those examples' `dist/`, and
+of 01_hello, 02_counter, 04_keydump, 05_shell and 09_display from those examples' `dist/`, and
 skip when they aren't built. `ci/build.sh examples` builds the library
 in release and then every example and board; `ci/build.sh dist` makes
 the release packages and the dev kit, as CI does.
@@ -223,19 +223,20 @@ MicrogarbageOS/
 ├── ci/build.sh             ← CI's builds with hxide: the examples, boards, packages, dev kit
 ├── include/                ← every public header
 │   ├── vm/                 ← the kernel: VM, loader, syscalls, scheduler, mailboxes, services
-│   ├── containers/ memory/ storage/ audio/ math/ util/ ik/
+│   ├── containers/ memory/ storage/ audio/ gfx/ input/ term/ usb/ math/ util/ ik/
 │   └── containers.h math.h audio.h storage.h memory.h   ← aggregators
 ├── src/
-│   ├── vm/                 ← the kernel, and the host bridges (stdio, fs, tui, audio)
+│   ├── vm/                 ← the kernel, and the host bridges (stdio, fs, tui, audio, gfx, input, term)
 │   ├── host/               ← the HAL: POSIX, Win32, and the stub for new targets
-│   ├── containers/ memory/ storage/ audio/ math/ util/ ik/
+│   ├── containers/ memory/ storage/ audio/ gfx/ input/ term/ usb/ math/ util/ ik/
 │   └── */tests/            ← the unit tests (hxci)
 ├── tests/vm_jit/           ← the VM's translator, tested under QEMU
 ├── boards/nucleo-h745/     ← the first board: an STM32H745 (Cortex-M7 and M4)
 ├── examples/
 │   ├── 01_hello … 08_rtos_demo   ← embedding the kernel, step by step
 │   ├── 05_shell/           ← the shell host and the shell (the OS as a program)
-│   └── common/             ← the app SDK (vm_runtime, tui, audio, fs) and linker script
+│   ├── 09_display/         ← a device in a window: a small pixel display, a USB keyboard, the shell on them
+│   └── common/             ← the app SDK (vm_runtime, tui, gfx, input, audio, fs) and linker script
 └── docs/                   ← design notes: scheduler, IPC, transports, trashfs, audio
 ```
 
@@ -244,8 +245,8 @@ MicrogarbageOS/
 An app is a freestanding RV32IMC C program linked with
 `examples/common/guest.ld`, or RV32IMFDC (`-march=rv32imfdc
 -mabi=ilp32d`) to use the VM's floating point. `examples/common/guest/`
-is the SDK: `vm_runtime.h` (syscalls), `fs.h`, `tui.h`, `audio.h`, a
-small libc (`stdio.h`, `stdlib.h`, `string.h`, `time.h`), and for
+is the SDK: `vm_runtime.h` (syscalls), `fs.h`, `tui.h`, `gfx.h`,
+`input.h`, `gui.h`, `audio.h`, a small libc (`stdio.h`, `stdlib.h`, `string.h`, `time.h`), and for
 hard-float apps a math library (`math.h`, `mg_math.c`).
 `examples/common/guest_template/` is a starting point (the dev kit's
 `guest-sdk/`), and `examples/05_shell/host_files_src/` has a dozen small

@@ -39,6 +39,7 @@ their paths as arguments.
 | `06_scheduler`  | The **preemptive** scheduler on its own: round-robin and strict-priority time slicing over native tasks. No guests. |
 | `07_vm_task`    | One guest running *as* a preemptive task, time-sliced against a native task. |
 | `08_rtos_demo`  | **Several** guests running at once as preemptive tasks; the systick interleaves their output. Built on the guest runtime. |
+| `09_display`    | A small pixel display, 1-bit or 256 colours, in a window: a guest draws shapes, text and vectors that move, and another takes typing from a USB keyboard. `--shell` runs `05_shell`'s shell on it, a device that needs no PC. Needs hxui's release: `get-hxui.sh` there fetches it. |
 
 ## Shared bits
 
@@ -46,7 +47,7 @@ their paths as arguments.
   four address regions and where each section goes.
 - `common/guest/` — the guest runtime: `_start`, the SYS_* calls,
   a small libc (`stdio.h`, `stdlib.h`, `string.h`, `time.h`), the
-  TUI, audio and files. `08_rtos_demo` and the shell's programs are
+  TUI, the pixel display, audio and files. `08_rtos_demo`, `09_display`'s demo and the shell's programs are
   built on it.
 - `common/guest_template/` — a guest program of your own to start
   from. `common/package-guest-sdk.sh` makes it a folder that builds

@@ -29,11 +29,14 @@ microgarbage shell's `/host` directory) and `run app.elf`.
   - `vm_runtime.h` — core syscalls (`SYS_*`), `spawn`, time, rand, exit
   - `audio.h` — mixer / SFX / streaming music / FFT meter
   - `tui.h` — extended-char TUI + PuTTY mouse
+  - `gfx.h` — a small pixel display: shapes, text, images (if the host has one)
+  - `input.h` — key events from a keyboard (if the host has one)
+  - `gui.h` — buttons, sliders, lists, text fields and windows on the pixel display
   - `fs.h` — files + directories (open/read/write/lseek, readdir, mkdir, remove)
   - `<stdio.h> <stdlib.h> <string.h> <time.h>` — routed to the host
   - `<math.h>` — sin, exp, log, sqrt and the rest, for hard-float apps (`src/mg_math.c`)
   - `containers/`, `math/` — optional data structures + fixed-point
-- `src/` — the runtime linked into every build (`vm_runtime.c`, `tui.c`)
+- `src/` — the runtime linked into every build (`vm_runtime.c`, `tui.c`, `gfx.c`, `input.c`)
   plus the opt-in `containers/` + `math/` sources, and `mg_math.c`.
 - `guest.ld` — linker script (3 regions + stack; `ENTRY(_start)`).
 

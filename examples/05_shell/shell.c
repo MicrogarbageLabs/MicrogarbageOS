@@ -49,6 +49,7 @@
 #define SYS_SLEEP_TICKS  1045
 #define SYS_SPAWN_AND_WAIT  1104
 #define SYS_TTY_SET_RAW     1105
+#define SYS_TTY_SIZE        1114
 
 #define AT_FDCWD      (-100)
 
@@ -277,6 +278,14 @@ static inline int sys_tty_set_raw(int enable) {
     register int a7 asm("a7") = SYS_TTY_SET_RAW;
     asm volatile ("ecall" : "+r"(a0) : "r"(a7) : "memory");
     return a0;
+}
+
+/* The console's width in characters, or 0 if the host doesn't know it. */
+static inline unsigned sys_tty_cols(void) {
+    register unsigned a0 asm("a0") = 0;
+    register int      a7 asm("a7") = SYS_TTY_SIZE;
+    asm volatile ("ecall" : "+r"(a0) : "r"(a7) : "memory");
+    return (int)a0 < 0 ? 0 : a0 & 0xffffu;
 }
 
 /* ============================================================
@@ -553,16 +562,42 @@ static const char *history_get(unsigned i) {
  * as the introductory text for the editor's row. */
 static const char *EDIT_PROMPT = "$ ";
 
-static void erase_line_and_redraw_prompt(void) {
-    /* \r return to col 0; \x1b[2K erase entire line; prompt */
-    puts_("\r\x1b[2K");
+/* The console's width, or 0 when it isn't known: then a line longer than
+ * the console isn't redrawn right. Read before each prompt. */
+static unsigned g_cols;
+
+/* How far below the prompt's row the cursor is, with this many characters
+ * typed. echo() keeps it true at the edge, too. */
+static unsigned rows_down(unsigned typed) {
+    return g_cols ? (slen(EDIT_PROMPT) + typed) / g_cols : 0;
+}
+
+/* Print what's typed at `pos`. A terminal leaves the cursor on the last
+ * column until something more comes; a space makes it go on to the next row,
+ * where the next character will be. */
+static void echo(const char *text, unsigned n, unsigned pos) {
+    sys_write(1, text, n);
+    if (n && g_cols && (slen(EDIT_PROMPT) + pos + n) % g_cols == 0) puts_(" \r");
+}
+
+/* The cursor is where `typed` characters leave it. */
+static void erase_line_and_redraw_prompt(unsigned typed) {
+    unsigned up = rows_down(typed);
+    if (up) {
+        char num[12];
+        puts_("\x1b[");
+        puts_(fmt_u32(up, num + sizeof(num)));
+        puts_("A");
+    }
+    /* \r return to col 0; \x1b[J erase from there on; prompt */
+    puts_("\r\x1b[J");
     puts_(EDIT_PROMPT);
 }
 
 /* Replace the editor's working buffer with `src`, redraw the
  * line to match. Used by history recall and Ctrl-U. */
 static unsigned set_line(char *buf, const char *src) {
-    erase_line_and_redraw_prompt();
+    erase_line_and_redraw_prompt(slen(buf));
     unsigned n = 0;
     if (src) {
         while (src[n] && n < LINE_CAP - 1) {
@@ -570,7 +605,7 @@ static unsigned set_line(char *buf, const char *src) {
             n++;
         }
         buf[n] = '\0';
-        sys_write(1, buf, n);
+        echo(buf, n, 0);
     } else {
         buf[0] = '\0';
     }
@@ -817,15 +852,15 @@ static unsigned comp_common_prefix_len(const CompList *cl) {
 }
 
 /* Print the candidate list. Called on double-Tab when no progress
- * could be made. Wraps to terminal width naïvely (assumes 80). */
+ * could be made. Wraps to the console's width (80 when it isn't known). */
 static void comp_print_list(const CompList *cl) {
     puts_("\r\n");
-    unsigned col = 0;
+    unsigned col = 0, width = (g_cols ? g_cols : 80) - 2;
     for (unsigned i = 0; i < cl->count; i++) {
         const char *p = cl->names[i];
         unsigned n = 0; while (p[n]) n++;
         unsigned cell = n + (cl->is_dir[i] ? 1 : 0) + 2;  /* + "/  " or "  " */
-        if (col + cell > 76 && col > 0) {
+        if (col + cell > width && col > 0) {
             puts_("\r\n");
             col = 0;
         }
@@ -1148,8 +1183,14 @@ static int readline_raw(char *buf, unsigned cap) {
                 pos--;
                 buf[pos] = '\0';
                 /* Erase visually: back up one column, overwrite
-                 * with space, back up again. */
-                puts_("\b \b");
+                 * with space, back up again. At the left edge that
+                 * can't be done, so draw the line again. */
+                if (g_cols && (slen(EDIT_PROMPT) + pos + 1) % g_cols == 0) {
+                    erase_line_and_redraw_prompt(pos + 1);
+                    echo(buf, pos, 0);
+                } else {
+                    puts_("\b \b");
+                }
                 sys_fflush(1);
             }
             last_was_tab = 0;
@@ -1170,36 +1211,37 @@ static int readline_raw(char *buf, unsigned cap) {
         }
         if (b == 0x0C) {                  /* Ctrl-L: clear screen */
             puts_("\x1b[2J\x1b[H");       /* clear + home */
-            erase_line_and_redraw_prompt();
-            if (pos > 0) sys_write(1, buf, pos);
+            erase_line_and_redraw_prompt(0);
+            echo(buf, pos, 0);
             sys_fflush(1);
             last_was_tab = 0;
             continue;
         }
         if (b == 0x15) {                  /* Ctrl-U: clear line */
+            erase_line_and_redraw_prompt(pos);
             pos = 0;
             buf[0] = '\0';
-            erase_line_and_redraw_prompt();
             sys_fflush(1);
             last_was_tab = 0;
             continue;
         }
         if (b == '\t') {                  /* Tab: completion */
             int was_tab = last_was_tab;
+            unsigned had = pos;
             /* Reset preemptively; the Tab branch will set this
              * back to 1 only if appropriate (single ambiguous). */
             last_was_tab = 0;
             CompResult cr = try_complete(buf, cap, &pos, was_tab);
             if (cr == COMP_EXTENDED) {
-                erase_line_and_redraw_prompt();
-                if (pos > 0) sys_write(1, buf, pos);
+                erase_line_and_redraw_prompt(had);
+                echo(buf, pos, 0);
                 sys_fflush(1);
             } else if (cr == COMP_AMBIGUOUS) {
                 if (was_tab) {
                     /* List was already printed by try_complete;
                      * redraw the prompt + buffer below it. */
-                    erase_line_and_redraw_prompt();
-                    if (pos > 0) sys_write(1, buf, pos);
+                    erase_line_and_redraw_prompt(0);
+                    echo(buf, pos, 0);
                     sys_fflush(1);
                 } else {
                     last_was_tab = 1;
@@ -1210,7 +1252,7 @@ static int readline_raw(char *buf, unsigned cap) {
         if (b >= 0x20 && b <= 0x7E) {     /* Printable */
             buf[pos++] = (char)b;
             buf[pos] = '\0';
-            sys_write(1, &c, 1);
+            echo(&c, 1, pos - 1);
             sys_fflush(1);
             last_was_tab = 0;
             continue;
@@ -1241,34 +1283,63 @@ static int tokenize(char *line, char **argv, int max_argv) {
  *  Commands
  * ============================================================ */
 
+/* Print text indented, broken between words where the console is narrow. */
+static void put_wrapped(const char *text, unsigned indent) {
+    unsigned width = g_cols > indent + 8 ? g_cols - indent : 200;
+    while (*text) {
+        unsigned n = slen(text);
+        if (n > width) {
+            for (n = width; n && text[n] != ' '; n--) { }
+            if (!n) n = width;
+        }
+        for (unsigned k = 0; k < indent; k++) puts_(" ");
+        sys_write(1, text, n);
+        putln("");
+        text += n;
+        while (*text == ' ') text++;
+    }
+}
+
+/* A command and what it does: on one line if they fit, or else on two. */
+static void help_line(const char *command, const char *what) {
+    enum { AT = 23 };
+    unsigned n = 2 + slen(command);
+    if (n + 1 > AT || (g_cols && AT + slen(what) > g_cols)) {
+        put_wrapped(command, g_cols && g_cols < 40 ? 0 : 2);
+        put_wrapped(what, g_cols && g_cols < 40 ? 2 : 6);
+        return;
+    }
+    puts_("  ");
+    puts_(command);
+    for (; n < AT; n++) puts_(" ");
+    putln(what);
+}
+
 static void cmd_help(void) {
     putln("commands:");
-    putln("  ls [-R] [path]       list directory");
-    putln("  cd <path>            change directory");
-    putln("  pwd                  print working directory");
-    putln("  mkdir <path>         make directory");
-    putln("  rmdir <path>         remove empty directory");
-    putln("  rm [-r] <path>       remove file, or dir with -r");
-    putln("  touch <path>         create empty file");
-    putln("  cat <path>           print file contents");
-    putln("  write <path> <text>  write text to file (truncating)");
-    putln("  cp [-r] <src> <dst>  copy file, or dir with -r");
-    putln("  mv <src> <dst>       move/rename file or dir");
-    putln("  find [path] [-name|-iname <pat>] [-type f|d]");
-    putln("                       list paths under path that match");
-    putln("  grep [-rinl] <text> <path>...");
-    putln("                       print lines containing text (-r: in dirs)");
-    putln("  run <path>           explicitly load and execute an ELF");
-    putln("  <path>               same as run; e.g. /host/snake.elf");
-    putln("  /builtin/<name>      explicit builtin form; ls /builtin lists them");
-    putln("  history              show recent commands");
-    putln("  meminfo              show slab allocator + per-VM stats");
-    putln("  help                 this message");
-    putln("  exit                 leave shell");
+    help_line("ls [-R] [path]",      "list directory");
+    help_line("cd <path>",           "change directory");
+    help_line("pwd",                 "print working directory");
+    help_line("mkdir <path>",        "make directory");
+    help_line("rmdir <path>",        "remove empty directory");
+    help_line("rm [-r] <path>",      "remove file, or dir with -r");
+    help_line("touch <path>",        "create empty file");
+    help_line("cat <path>",          "print file contents");
+    help_line("write <path> <text>", "write text to file (truncating)");
+    help_line("cp [-r] <src> <dst>", "copy file, or dir with -r");
+    help_line("mv <src> <dst>",      "move/rename file or dir");
+    help_line("find [path] [-name|-iname <pat>] [-type f|d]", "list paths under path that match");
+    help_line("grep [-rinl] <text> <path>...", "print lines containing text (-r: in dirs)");
+    help_line("run <path>",          "explicitly load and execute an ELF");
+    help_line("<path>",              "same as run; e.g. /host/snake.elf");
+    help_line("/builtin/<name>",     "explicit builtin form; ls /builtin lists them");
+    help_line("history",             "show recent commands");
+    help_line("meminfo",             "show slab allocator + per-VM stats");
+    help_line("help",                "this message");
+    help_line("exit",                "leave shell");
     putln("");
-    putln("editor keys: backspace, up/down (history),");
-    putln("             Ctrl-L (clear screen), Ctrl-U (clear line),");
-    putln("             Ctrl-C (cancel line), Ctrl-D (exit on empty line)");
+    put_wrapped("editor keys: backspace, up/down (history), Ctrl-L (clear screen), "
+                "Ctrl-U (clear line), Ctrl-C (cancel line), Ctrl-D (exit on empty line)", 0);
 }
 
 static void cmd_history(void) {
@@ -1430,18 +1501,21 @@ static int ls_print_dir(const char *path) {
         int r = sys_readdir(fd, &de);
         if (r == 1) break;            /* end of directory */
         if (r < 0) { err = r; break; }
+        int narrow = g_cols && g_cols < 32;      /* no room for an indent */
         if (de.type == DT_DIR) {
-            puts_("  ");
+            if (!narrow) puts_("  ");
             puts_(de.name);
             puts_("/\n");
         } else {
             char num[16];
             char *ns = fmt_u32(de.size, num + sizeof(num));
-            puts_("  ");
-            /* Print name padded to 16 chars, then size. */
-            unsigned nl = slen(de.name);
+            /* Print name padded to 16 chars, then size; on a narrow
+             * console the size goes against the right edge. */
+            unsigned nl = slen(de.name), pad = 16, dl = slen(ns);
+            if (narrow) pad = nl + 1 + dl < g_cols ? g_cols - dl : nl + 1;
+            else puts_("  ");
             puts_(de.name);
-            for (unsigned i = nl; i < 16; i++) puts_(" ");
+            for (unsigned i = nl; i < pad; i++) puts_(" ");
             puts_(ns);
             puts_("\n");
         }
@@ -2458,8 +2532,9 @@ void _start(void) {
         /* The `$ ` prompt itself is printed by readline_raw, so
          * that history recall and Ctrl-U redraws can rebuild the
          * same prompt-then-line layout. */
-        puts_("$ ");
+        puts_(EDIT_PROMPT);
         sys_fflush(1);
+        g_cols = sys_tty_cols();
 
         int n = readline_raw(line, sizeof(line));
         if (n < 0) {

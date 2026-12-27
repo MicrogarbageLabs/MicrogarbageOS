@@ -316,13 +316,13 @@ HXTEST(register_at_linux_range_max) {
 }
 
 HXTEST(register_at_vm_range_boundaries) {
-    /* 1023 invalid, 1024 valid, 1279 valid, 1280 invalid */
+    /* 1023 invalid, 1024 valid, 1311 valid, 1312 invalid */
     VmEcallRouter r;
     vm_ecall_router_init(&r);
     HXREQUIRE(!vm_ecall_register(&r, 1023, mock_handler_a));
     HXREQUIRE(vm_ecall_register(&r, 1024, mock_handler_a));
-    HXREQUIRE(vm_ecall_register(&r, 1279, mock_handler_b));
-    HXREQUIRE(!vm_ecall_register(&r, 1280, mock_handler_a));
+    HXREQUIRE(vm_ecall_register(&r, 1311, mock_handler_b));
+    HXREQUIRE(!vm_ecall_register(&r, 1312, mock_handler_a));
 }
 
 /* ============================================================

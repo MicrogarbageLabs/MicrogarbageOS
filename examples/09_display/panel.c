@@ -1,0 +1,145 @@
+/* 09_display/panel.c — a small instrument's front panel: every object that
+ * gui.h has, on whatever screen there is.
+ *
+ * Tab and the arrows move and change, Enter presses, Escape goes back.
+ * Nothing here says where anything goes, or draws anything but the trace:
+ * the items show these variables, and follow when they change.
+ *
+ * Public domain (CC0). No warranty.
+ */
+
+#include "gui.h"
+
+#include <stdio.h>
+#include <string.h>
+
+static const char *const k_waves[] = { "Sine", "Square", "Triangle", "Saw" };
+
+#define PRESETS 12                               /* the last ones are to save in */
+static char g_names[PRESETS][14] = { "Bass", "Lead", "Bell", "Organ", "Siren", "Slow sweep", "Test tone" };
+static const char *const k_presets[PRESETS] = {
+    g_names[0], g_names[1], g_names[2], g_names[3], g_names[4], g_names[5],
+    g_names[6], g_names[7], g_names[8], g_names[9], g_names[10], g_names[11],
+};
+static struct { int wave, speed; } g_presets[PRESETS] = {
+    { 0, 10 }, { 1, 23 }, { 2, 36 }, { 3, 49 }, { 0, 62 }, { 1, 5 }, { 2, 88 },
+};
+static int g_preset_count = 7;
+
+static int g_wave, g_speed = 30, g_level = -65, g_run = 1, g_preset;
+static int g_time, g_heat = 215, g_load;
+
+/* ---- the trace ---- */
+
+/* A quarter of a sine, 0 to 256, in steps of 1/64 of a turn. */
+static const int16_t k_quarter[17] = { 0, 25, 50, 74, 98, 121, 142, 162, 181, 198, 213, 226, 237, 245, 251, 255, 256 };
+
+/* -256 to 256; a turn is 256. */
+static int wave_at(int phase) {
+    int p = phase & 255, half = p & 127, up = half < 64 ? half : 128 - half, v;
+    if (g_wave == 1) return p < 128 ? 256 : -256;
+    if (g_wave == 3) return 2 * p - 256;
+    if (g_wave == 2) v = up * 4;
+    else v = k_quarter[up / 4] + (up < 64 ? (k_quarter[up / 4 + 1] - k_quarter[up / 4]) * (up & 3) / 4 : 0);
+    return p < 128 ? v : -v;
+}
+
+static void draw_trace(GuiBox b) {
+    int mid = b.y + b.h / 2, high = b.h / 2 - 3, last = 0;
+    gfx_rect(b.x, b.y, b.w, b.h, gui_colors.line);
+    for (int x = b.x + 2; x < b.x + b.w - 2; x += 4) gfx_pixel(x, mid, gui_colors.line);
+    for (int x = 1; x < b.w - 1; x++) {
+        int y = mid - wave_at(x * 4 + g_time) * high / 256;
+        if (x > 1) gfx_line(b.x + x - 1, last, b.x + x, y, gui_colors.ink);
+        last = y;
+    }
+}
+
+/* ---- the windows ---- */
+
+static void back(void) { gui_hide(0); }
+
+static void reset(void) {
+    g_wave = 0; g_speed = 30; g_level = -65; g_run = 1;
+    gui_hide(0);
+}
+
+GUI_DIALOG(ask, "Reset",
+    GUI_TEXT("Put everything back?", .align = GUI_CENTER),
+    GUI_BUTTON("Cancel", back),
+    GUI_BUTTON("Reset", reset, .beside = 1));
+
+static void use_preset(void) {
+    g_wave = g_presets[g_preset].wave;
+    g_speed = g_presets[g_preset].speed;
+    gui_hide(0);
+}
+
+static char g_name[sizeof g_names[0]];
+static int  g_named, g_room = 1;                 /* there's a name; there's a place for it */
+
+static void save(void) {
+    if (!g_name[0] || !g_room) return;
+    g_preset = g_preset_count++;
+    strcpy(g_names[g_preset], g_name);
+    g_presets[g_preset].wave = g_wave;
+    g_presets[g_preset].speed = g_speed;
+    g_room = g_preset_count < PRESETS;
+    gui_hide(0);
+}
+
+GUI_DIALOG(name_it, "Save as",
+    GUI_FIELD("Name", g_name, sizeof g_name, .action = save),
+    GUI_BUTTON("Cancel", back),
+    GUI_BUTTON("Save", save, .beside = 1, .enabled = &g_named));
+
+static void show_name_it(void) { g_name[0] = 0; gui_show(&name_it); }
+
+GUI_WINDOW(presets, "Presets",
+    GUI_LIST(&g_preset, k_presets, PRESETS, .length = &g_preset_count, .action = use_preset),
+    GUI_BUTTON("Back", back),
+    GUI_BUTTON("Save", show_name_it, .beside = 1, .enabled = &g_room));
+
+static const uint32_t k_therm_rows[16] = {     /* a byte a row, padded to four */
+    0x18, 0x24, 0x24, 0x24, 0x24, 0x3C, 0x3C, 0x3C, 0x3C, 0x7E, 0xFF, 0xFF, 0xFF, 0x7E, 0x3C, 0
+};
+static const GfxPicture k_therm = { k_therm_rows, 4, GFX_1BIT };
+
+GUI_WINDOW(status, "Status",
+    GUI_ICON(&k_therm, 8, 16),
+    GUI_VALUE("", &g_heat, .beside = 1, .decimals = 1, .unit = " C", .scale = 2),
+    GUI_LINE(),
+    GUI_BAR("Load", &g_load, 0, 100),
+    GUI_VALUE("Preset", &g_preset, .names = k_presets, .length = &g_preset_count),
+    GUI_BUTTON("Back", back));
+
+static void show_presets(void) { gui_show(&presets); }
+static void show_status(void)  { gui_show(&status); }
+static void show_ask(void)     { gui_show(&ask); }
+
+GUI_WINDOW(front, "Signal",
+    GUI_CANVAS(draw_trace, &g_time),
+    GUI_CHOICE("Wave", &g_wave, k_waves, 4),
+    GUI_SLIDER("Speed", &g_speed, 0, 100),
+    GUI_NUMBER("Level", &g_level, -600, 60, .step = 5, .decimals = 1, .unit = " dB"),
+    GUI_CHECK("Run", &g_run),
+    GUI_BUTTON("Load", show_presets),
+    GUI_BUTTON("Info", show_status, .beside = 1),
+    GUI_BUTTON("Reset", show_ask, .beside = 1, .enabled = &g_run));
+
+int main(void) {
+    int r = gui_open(), steps = 0;
+    if (r < 0) { printf("no display (%d)\n", r); return 1; }
+    gui_show(&front);
+    while (gui_step()) {
+        g_named = g_name[0] != 0;
+        if (++steps % 4) continue;               /* about 25 times a second */
+        if (g_run) g_time += g_speed / 4;
+        if (steps % 100 == 0) {
+            g_load = (g_load + 7) % 101;
+            g_heat = 200 + g_load / 3;
+        }
+    }
+    gui_close();
+    return 0;
+}

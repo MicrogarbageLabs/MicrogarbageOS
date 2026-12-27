@@ -171,8 +171,10 @@ bool tui_init(unsigned flags, int rows, int cols) {
     int32_t r = (int32_t)sys3(SYS_TUI_INIT, (uint32_t)rows, (uint32_t)cols, flags);
     if (r < 0) return false;
     g_initialized = true;
-    g_rows = rows;
-    g_cols = cols;
+    /* The host may have given less: a small screen. */
+    uint32_t dims = sys0(SYS_TUI_GET_DIMS);
+    g_rows = dims ? (int)(dims >> 16) : rows;
+    g_cols = dims ? (int)(dims & 0xffffu) : cols;
     g_cmd_pos = 0;
     return true;
 }

@@ -157,7 +157,7 @@ node Pre class "preemptive (presched, a thread a VM)"
 
 node VmEcallRouter class
 | - linux_slots[256]: 0..255
-| - vm_slots[256]: 1024..1279
+| - vm_slots[288]: 1024..1311
 | - fallback
 |--
 | + vm_ecall_register(n, handler)

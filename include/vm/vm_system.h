@@ -434,6 +434,13 @@ VmMailbox *vm_system_get_mailbox(VmSystem *sys, uint16_t vm_id);
  * slot is empty. */
 bool vm_system_unload_vm(VmSystem *sys, uint16_t vm_id);
 
+/* End the program in front: a VM another one spawned and waits for
+ * (SYS_SPAWN_AND_WAIT), and that waits for none itself. Its parent gets
+ * `exit_code` as if it had exited, at the next vm_system_step. For a key
+ * that gets the user out of a program that won't end. Call it between
+ * steps. False if there's no such VM. The cooperative scheduler only. */
+bool vm_system_stop_child(VmSystem *sys, uint8_t exit_code);
+
 /* Compute the local-region storage size needed to support the
  * given config. Use this to size the caller-provided buffer:
  *

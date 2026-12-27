@@ -22,7 +22,7 @@ HXIDE=${HXIDE:-hxide}
 # (the shell's host mounts its package).
 EXAMPLES="examples/01_hello examples/02_counter examples/03_mailbox examples/04_keydump
           examples/05_shell/host_files_src examples/05_shell examples/06_scheduler
-          examples/07_vm_task examples/08_rtos_demo"
+          examples/07_vm_task examples/08_rtos_demo examples/09_display"
 
 # The boards: each an hxide project, a target per core.
 BOARDS="boards/nucleo-h745"
@@ -43,6 +43,8 @@ build_libs() {
 build_examples() {
     local config=${1:-release} d
     build_libs
+    # 09_display's window is hxui's: its pinned release.
+    [ -d examples/09_display/deps ] || examples/09_display/get-hxui.sh
     for d in $EXAMPLES; do
         echo "== $d ($config)"
         (cd "$d" && "$HXIDE" build "$config" --all-targets)

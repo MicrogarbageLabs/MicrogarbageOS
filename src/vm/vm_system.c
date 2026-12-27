@@ -1404,6 +1404,22 @@ static void vm_system_reap_halted_children(VmSystem *sys) {
     }
 }
 
+bool vm_system_stop_child(VmSystem *sys, uint8_t exit_code) {
+    if (!sys || !sys->sched) return false;
+    for (uint16_t pid = 0; pid < VM_SCHED_MAX_VMS; pid++) {
+        VmCpu *p = sys->vms[pid];
+        if (!p || p->halted || p->block_reason != BLOCK_ON_CHILD) continue;
+        uint16_t cid = p->block_child_vm;
+        VmCpu *child = cid < VM_SCHED_MAX_VMS ? sys->vms[cid] : NULL;
+        if (!child || child->halted || child->block_reason == BLOCK_ON_CHILD) continue;
+        child->regs[VM_REG_A0] = exit_code;
+        child->trap_cause = TRAP_HALT;
+        vm_sched_halt(sys->sched, cid);     /* and the next step reaps it */
+        return true;
+    }
+    return false;
+}
+
 VmSchedStepResult vm_system_step(VmSystem *sys) {
     if (!sys) return VM_SCHED_ALL_HALTED;
     VmSchedStepResult r = sys->ops.step(sys->ops.ctx);

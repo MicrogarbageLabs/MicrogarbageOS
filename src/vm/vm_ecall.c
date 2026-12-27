@@ -48,7 +48,7 @@ static VmEcallHandler *slot_for(VmEcallRouter *r, uint32_t syscall_num) {
     }
     if (syscall_num >= VM_ECALL_VM_RANGE_START &&
         syscall_num <  VM_ECALL_VM_RANGE_START + VM_ECALL_VM_RANGE_SIZE) {
-        /* 1024..1279 */
+        /* 1024..1311 */
         return &r->vm_slots[syscall_num - VM_ECALL_VM_RANGE_START];
     }
     return NULL;

@@ -1,0 +1,104 @@
+/* ============================================================
+ *  vm_host_term.c — the guests' console on a small screen
+ *  See vm/vm_host_term.h. Public domain (CC0). No warranty.
+ * ============================================================ */
+
+#include "vm/vm_host_term.h"
+#include "vm/vm_host_gfx.h"
+#include "vm/vm_host_input.h"
+
+#include <string.h>
+
+static int con_read(VmHostTransport *t, void *buf, unsigned cap) {
+    return (int)term_read(((VmHostTerm *)t->ctx)->term, buf, cap);
+}
+
+static int con_write(VmHostTransport *t, const void *buf, unsigned n) {
+    term_write(((VmHostTerm *)t->ctx)->term, buf, n);
+    return (int)n;
+}
+
+static int con_flush(VmHostTransport *t) { (void)t; return 0; }
+
+/* Keys arrive as they're typed, and nothing echoes them, always. */
+static int con_set_raw(VmHostTransport *t, bool enable) { (void)t; (void)enable; return 0; }
+
+static bool con_size(VmHostTransport *t, int *rows, int *cols) {
+    const Term *term = ((VmHostTerm *)t->ctx)->term;
+    *rows = term->rows;
+    *cols = term->cols;
+    return true;
+}
+
+void vm_host_term_fit(const DisplayInfo *info, int scale, int *cols, int *rows) {
+    if (scale < 1) scale = 1;
+    *cols = info->width / (TERM_CELL_W * scale);
+    *rows = info->height / (TERM_CELL_H * scale);
+}
+
+bool vm_host_term_init(VmHostTerm *c, Term *term, Display *display, Input *input, int scale) {
+    int cols, rows;
+    memset(c, 0, sizeof *c);
+    if (scale < 1) scale = 1;
+    vm_host_term_fit(&display->info, scale, &cols, &rows);
+    if (term->cols > cols || term->rows > rows) return false;
+    c->term = term;
+    c->display = display;
+    c->input = input;
+    c->scale = scale;
+    c->x = (display->info.width - term->cols * TERM_CELL_W * scale) / 2;
+    c->y = (display->info.height - term->rows * TERM_CELL_H * scale) / 2;
+    c->away = true;                       /* as if a guest had just given it back */
+    c->transport = (VmHostTransport){
+        .read_nonblock = con_read, .write = con_write, .flush = con_flush,
+        .set_raw = con_set_raw, .is_terminal = true, .ctx = c, .size = con_size,
+    };
+    return true;
+}
+
+void vm_host_term_key(VmHostTerm *c, VmSystem *sys, uint8_t usage, bool down, uint32_t now_ms) {
+    uint8_t held = c->input->held_mods;
+    if (down && usage == INPUT_KEY_BACKSPACE && (held & 0x11) && (held & 0x04)) {
+        (void)vm_system_stop_child(sys, 130);
+        return;
+    }
+    input_key(c->input, usage, down, now_ms);
+}
+
+static void read_keys(VmHostTerm *c) {
+    InputEvent e;
+    if (vm_host_input_in_use()) { c->keys_away = true; return; }
+    if (c->keys_away) {                   /* what was meant for the guest that had it */
+        c->keys_away = false;
+        input_restart(c->input);
+    }
+    while (input_read(c->input, &e)) (void)term_key(c->term, &e);
+}
+
+bool vm_host_term_poll(VmHostTerm *c, uint32_t now_ms) {
+    read_keys(c);
+    if (vm_host_gfx_in_use()) {
+        c->away = true;
+        c->drawn = false;
+        return false;
+    }
+    if (c->away) {
+        if (!display_reset(c->display)) return true;
+        c->away = false;
+        term_redraw(c->term);
+        c->last = now_ms - VM_TERM_HOLD_MS;
+    }
+    if (!c->drawn) {
+        uint32_t since = now_ms - c->last;
+        if (!c->term->changed && !c->term->whole) return false;
+        if (since < (c->term->hold ? VM_TERM_HOLD_MS : VM_TERM_FRAME_MS)) return true;
+        GfxSurface *s = display_draw(c->display);
+        if (!s) return true;
+        c->last = now_ms;
+        c->drawn = term_draw(c->term, s, c->x, c->y, c->scale);
+        if (!c->drawn) return false;
+    }
+    if (display_present(c->display, 0) == DISPLAY_BUSY) return true;
+    c->drawn = false;
+    return false;
+}

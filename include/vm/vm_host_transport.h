@@ -103,6 +103,10 @@ typedef struct VmHostTransport {
 
     /* Free for the transport implementation to use. */
     void *ctx;
+
+    /* How big the terminal is, in characters; false if that isn't
+     * known. NULL: it isn't. SYS_TTY_SIZE and the TUI ask. */
+    bool (*size)(struct VmHostTransport *t, int *rows, int *cols);
 } VmHostTransport;
 
 /* ============================================================

@@ -1,0 +1,82 @@
+# Example 09: Display
+
+A guest with a small pixel display and a USB keyboard, in a window on Linux or Windows. The
+window stands in for a dot-matrix panel: 1-bit or 256 colours, any size up
+to 1024x1024.
+
+## Build and run
+
+The window is drawn by [hxui](https://github.com/MicrogarbageLabs/hxui).
+Fetch its release once, then build:
+
+```
+./get-hxui.sh
+hxide build --all-targets
+./dist/host/debug/display
+```
+
+It needs the library: the kit has it in `lib/`, and in the repo it's
+`hxide build release -t linux` (or `-t windows`) at the top.
+`dist/host-windows/debug/display.exe` is the same host for Windows.
+
+```
+./dist/host/debug/display --color --size=320x240 --scale=3
+./dist/host/debug/display --color --size=320x240 --scale=3 --bus=10000 --changed
+./dist/host/debug/display dist/keys/debug/keys.elf
+./dist/host/debug/display dist/panel/debug/panel.elf
+./dist/host/debug/display --size=240x128 dist/panel/debug/panel.elf
+./dist/host/debug/display --dump=frame --frames=10
+```
+
+## The shell on it
+
+Build `../05_shell` and its programs first (its README), then:
+
+```
+./dist/host/debug/display --shell
+```
+
+It's a whole device: the shell's prompt on a 320x240 colour screen, typed on
+with the USB keyboard. `/host` has the programs: try `/host/snake.elf`, or
+`/host/gfxdemo.elf`, `/host/notepad.elf` and `/host/panel.elf`, which are this
+folder's `demo.c`, `keys.c` and `panel.c`. Shift+Page Up looks back; Ctrl+Alt+Backspace ends a program.
+Any other `--size` works, from about 128x64. See `docs/terminal.md`.
+
+| Option | |
+|---|---|
+| `--size=WxH`, `--color` | the screen; 128x64 and 1-bit unless given |
+| `--scale=N`, `--no-dots` | window pixels a dot, and the gap between them |
+| `--buffers=1` | one buffer instead of two |
+| `--bus=KHZ` | takes as long as a panel on a serial bus that fast |
+| `--changed` | outlines what each frame sent; F11 turns it on and off |
+| `--uk` | the keyboard's layout; US unless given |
+| `--unplugged` | starts with no keyboard; F12 plugs it in and out |
+| `--shell` | the shell, as above |
+| `--files=DIR` | that folder as `/host`, to read |
+| `--type=TEXT` | types on its own; `\n` is Enter, `\t` Tab, `\e` Escape, `\u` `\d` `\l` `\r` the arrows |
+| `--dump=PREFIX` | writes PPM images, with no window |
+| `--frames=N`, `--seconds=N` | stops after that many |
+| `--shot=FILE` | saves the window's picture at the end |
+
+Give it another guest's `.elf` to run that instead of the demo: `keys.elf`
+is a notepad to type on, `panel.elf` an instrument's front panel.
+
+## What this demonstrates
+
+- **Drawing from a guest** (`demo.c`, with `../common/guest/gfx.h`):
+  the calls write commands into a small buffer, and the host's native
+  library draws them.
+- **Sending only what changed.** The demo draws everything again every
+  frame. With two buffers the host compares them, and only what came out
+  different goes to the panel. `--changed` shows it, and with `--bus` you
+  see what it's worth: 320x240 in colour at 10 MHz runs at about 8 frames
+  a second with `--buffers=1`, and 27 with two.
+- **A graphical interface** (`panel.c`, with `../common/guest/gui.h`):
+  buttons, sliders, lists, text fields and windows, declared as a list of
+  items that show the program's variables. It is made for 1-bit screens and
+  lays itself out for any size; `--color` gives the same shapes in colour.
+- **A USB keyboard** (`keys.c`, with `../common/guest/input.h`). The
+  window's keys go to a pretend USB keyboard, and through the USB host as
+  they would on a device with a real one. See `docs/usb-host.md`.
+- **A display backend** (`display_hxui.c`): the functions a panel's driver
+  has to supply, here for a window. See `docs/display.md`.

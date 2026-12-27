@@ -81,8 +81,27 @@ name    = tuidemo.elf
 main    = tuidemo.c
 exclude = *.c !tuidemo.c
 
+# 09_display's guests, for a host with a pixel display (09_display's --shell).
+[target gfxdemo]
+name    = gfxdemo.elf
+incdir  = ../../../include
+source  = ../../09_display/demo.c ../../common/guest/gfx.c
+exclude = *.c
+
+[target notepad]
+name    = notepad.elf
+incdir  = ../../../include
+source  = ../../09_display/keys.c ../../common/guest/gfx.c ../../common/guest/input.c
+exclude = *.c
+
+[target panel]
+name    = panel.elf
+incdir  = ../../../include
+source  = ../../09_display/panel.c ../../common/guest/gfx.c ../../common/guest/input.c ../../common/guest/gui.c
+exclude = *.c
+
 [package apps]
-targets = audiotest car count fire fsdemo hello libcdemo memdemo musicplayer snake tiledemo tuidemo
+targets = audiotest car count fire fsdemo gfxdemo hello libcdemo memdemo musicplayer notepad panel snake tiledemo tuidemo
 strip   = no
 archive = none
 folder  = host_files

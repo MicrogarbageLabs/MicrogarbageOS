@@ -713,6 +713,15 @@ static void handle_read(VmCpu *cpu, void *system) {
     }
 }
 
+/* SYS_TTY_SIZE: (rows << 16) | cols, or 0 when the console can't say. */
+static void handle_tty_size(VmCpu *cpu, void *system) {
+    (void)system;
+    int rows = 0, cols = 0;
+    VmHostTransport *vt = vm_host_get_transport_for_vm(cpu->vm_id);
+    bool known = vt && vt->size && vt->size(vt, &rows, &cols);
+    cpu->regs[VM_REG_A0] = known ? (uint32_t)rows << 16 | (uint32_t)cols : 0u;
+}
+
 /* ============================================================
  *  Install
  * ============================================================ */
@@ -802,6 +811,12 @@ bool vm_host_install_stdio_ex(VmSystem *sys,
     if (!vm_ecall_register(sys->ecall_router, SYS_FFLUSH, handle_fflush)) {
         vm_ecall_unregister(sys->ecall_router, SYS_WRITE);
         vm_ecall_unregister(sys->ecall_router, SYS_READ);
+        return false;
+    }
+    if (!vm_ecall_register(sys->ecall_router, SYS_TTY_SIZE, handle_tty_size)) {
+        vm_ecall_unregister(sys->ecall_router, SYS_WRITE);
+        vm_ecall_unregister(sys->ecall_router, SYS_READ);
+        vm_ecall_unregister(sys->ecall_router, SYS_FFLUSH);
         return false;
     }
 

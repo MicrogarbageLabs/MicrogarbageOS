@@ -368,6 +368,17 @@ static int do_init(uint16_t vm_id, int rows, int cols, unsigned flags) {
     if (rows <= 0 || rows > VM_TUI_MAX_ROWS) rows = VM_TUI_MAX_ROWS;
     if (cols <= 0 || cols > VM_TUI_MAX_COLS) cols = VM_TUI_MAX_COLS;
 
+    /* No bigger than the terminal, when it can say: what doesn't fit is
+     * cut off rather than wrapped into the next row. */
+    {
+        int have_rows = 0, have_cols = 0;
+        VmHostTransport *t = vm_host_get_transport_for_vm(vm_id);
+        if (t && t->size && t->size(t, &have_rows, &have_cols)) {
+            if (rows > have_rows) rows = have_rows;
+            if (cols > have_cols) cols = have_cols;
+        }
+    }
+
     g_owner_vm    = vm_id;
     g_initialized = true;
     g_flags       = flags;

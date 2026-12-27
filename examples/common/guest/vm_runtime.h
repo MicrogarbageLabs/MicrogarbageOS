@@ -85,6 +85,7 @@
 #define SYS_ALLOC_SIZE              1111
 #define SYS_RAND                    1112
 #define SYS_TIMING_DEADLINE_REMAINING 1113
+#define SYS_TTY_SIZE                1114
 
 /* Audio (must match host vm_ecall.h 1160..1167) */
 #define SYS_AUDIO_LOAD_SAMPLE       1160
@@ -103,6 +104,18 @@
 #define SYS_AUDIO_PCM_STREAM_CLOSE  1173
 
 /* 1180..1279: retired SNES-cartridge APIs; unused. */
+
+/* Pixel display (gfx.h) */
+#define SYS_GFX_OPEN                1280
+#define SYS_GFX_CLOSE               1281
+#define SYS_GFX_DRAW                1282
+#define SYS_GFX_PRESENT             1283
+#define SYS_GFX_PALETTE             1284
+
+/* Key events (input.h) */
+#define SYS_INPUT_OPEN              1296
+#define SYS_INPUT_CLOSE             1297
+#define SYS_INPUT_READ              1298
 
 /* ---------- Inline syscall helpers ----------
  * Six variants by arity. All return a0 unchanged from the syscall.

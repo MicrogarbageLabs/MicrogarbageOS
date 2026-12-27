@@ -9,6 +9,14 @@ fixed_point	math	-	Q-format fixed-point arithmetic (Q15, Q31, Q16.16, Q32.32, Q4
 fast_div	math	-	Fast integer division by a runtime-known divisor (u32/s32/u64/s64)
 audio_mixer	audio	ring_buffer,fixed_point	Multi-channel audio mixer with resampling, pan, looping, sync (v2)
 music_player	audio	audio_mixer	Intro-and-loop music playback with stream callback and pinned heads
+gfx	gfx	-	2D drawing into 1-bit or 8-bit buffers: lines, rectangles, ellipses, polygons, patterns, text, stamps; tracks what changed
+display	gfx	gfx	One or two buffers over a panel backend; sends only the rectangles that changed
+panel_st7789	gfx	display	An ST7789 colour panel on SPI (240x320) as a display backend; the board supplies the bus
+input	input	-	Keys going down and up into events: layouts, locks, repeat, a queue
+usb_host	usb	-	A small USB host: one device on one port, class drivers, the controller behind four functions
+usb_keyboard	usb	usb_host	USB keyboards through HID's boot protocol
+term	term	gfx,input	A terminal on a small screen: xterm's common sequences, history, keys into bytes
+usb_sim	usb	usb_host	A pretend USB port and keyboard, for hosts and tests
 trashdrive	storage	-	RAM-backed block device for mounting a block-oriented filesystem
 trashfs	storage	-	Native public-domain RAM-disk filesystem (hierarchical dirs); operates directly on a memory region
 blockdev	storage	trashdrive	Block-device seam (read/write/sync vtable); backends for a trashdrive and, on hosts, an image file
@@ -22,4 +30,7 @@ vm_mailbox	vm	fifo_queue,ring_buffer	Per-VM bounded mailbox with sender whitelis
 vm_sched	vm	vm_core,vm_ecall	Cooperative round-robin scheduler with adaptive quantum and critical-section debt
 vm_system	vm	vm_core,vm_loader,vm_ecall,vm_mailbox,vm_sched,slab_stack,bump	Top-level composition of the VM library; one-call setup of a complete system
 vm_host_stdio	vm	vm_system	Optional host stdio bridge: SYS_READ and SYS_WRITE forwarded to host stdin/stdout, raw-mode tty support
+vm_host_gfx	vm	vm_system,display	Optional pixel-display syscalls: guests draw by sending lists of commands
+vm_host_input	vm	vm_system,input	Optional input syscalls: one guest at a time gets the key events
+vm_host_term	vm	vm_system,vm_host_stdio,vm_host_gfx,vm_host_input,term	The guests' console on a pixel display and a keyboard; a key to end a stuck program
 vm_host_fs	vm	vm_system,vm_host_stdio,trashfs	Optional host file syscalls: openat, read, write, close, lseek, mkdirat, unlinkat, readdir against a trashfs RAM disk and/or a read-only host-directory passthrough

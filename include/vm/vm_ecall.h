@@ -248,7 +248,10 @@
 #define SYS_ALLOC_SIZE                1111  /* (ptr) → block size, or -EINVAL */
 #define SYS_RAND                      1112  /* () → next u32 of PRNG output */
 #define SYS_TIMING_DEADLINE_REMAINING 1113  /* () → ticks until reload deadline, or 0 */
-/* 1114-1119 reserved for future small platform services */
+/* The console's size in characters, or 0 if that isn't known (a serial
+ * port, say). Installed with stdio. */
+#define SYS_TTY_SIZE                  1114  /* () → (rows<<16) | cols, or 0 */
+/* 1115-1119 reserved for future small platform services */
 
 /* TUI service (1132-1147): terminal-canvas drawing as a host
  * service. The canvas lives in the host; the guest sends
@@ -317,6 +320,29 @@
  * game PPU/OAM/BG calls, stream arbiter, FMV, 3D renderer). The numbers
  * stay unused so old guest binaries fail with ENOSYS rather than hitting
  * something new. */
+
+/* --- Pixel display (1280..1295), vm/vm_host_gfx.h ---
+ *
+ * A guest draws by sending lists of commands (gfx/gfx_list.h). One VM has
+ * the screen at a time. -EAGAIN: the panel is still using the buffer;
+ * sleep a tick and try again. -EBUSY: another VM has the screen, or the
+ * caller hasn't opened it. -ENODEV: there's no screen. */
+#define SYS_GFX_OPEN           1280  /* (GfxScreenInfo *) → 0 or -errno; blank screen */
+#define SYS_GFX_CLOSE          1281  /* () → 0; the last picture stays up             */
+#define SYS_GFX_DRAW           1282  /* (list, bytes) → bytes drawn (send the rest) or -errno */
+#define SYS_GFX_PRESENT        1283  /* (flags) → 0 or -errno                         */
+#define SYS_GFX_PALETTE        1284  /* (rgb[], first, count) → 0; at the next present */
+/* 1285..1295 reserved for the display */
+
+/* --- Input (1296..1311), vm/vm_host_input.h ---
+ *
+ * Key events (input/input_events.h), from whatever the host has: a USB
+ * keyboard, buttons. One VM at a time gets them. -EBUSY: another VM does,
+ * or the caller hasn't asked to. -ENODEV: the host has no input. */
+#define SYS_INPUT_OPEN         1296  /* () → 0 or -errno; what was typed before is dropped */
+#define SYS_INPUT_CLOSE        1297  /* () → 0                                         */
+#define SYS_INPUT_READ         1298  /* (InputEvent[], max) → how many, 0 if none; never waits */
+/* 1299..1311 reserved for input */
 
 /* --- Cooperative scheduling (1040..1055) --- */
 #define SYS_YIELD           1040   /* relinquish remainder of quantum */
@@ -813,6 +839,7 @@
 #define VM_EBUSY          16   /* resource busy (block-in-critical) */
 #define VM_EEXIST         17   /* file already exists              */
 #define VM_EXDEV          18   /* rename across mounts              */
+#define VM_ENODEV         19   /* no such device (no screen)        */
 #define VM_ENOTDIR        20   /* not a directory                  */
 #define VM_EISDIR         21   /* is a directory                   */
 #define VM_EINVAL         22   /* invalid argument                  */
@@ -827,19 +854,19 @@
 /* ============================================================
  *  Handler table
  *
- *  The dispatcher uses two flat arrays of 256 slots each, covering
+ *  The dispatcher uses two flat arrays, covering
  *  the two ranges of syscall numbers we care about:
  *
  *    linux_slots[0..255]:   numbers 0..255 (Linux-compat range;
  *                           today only SYS_EXIT at 93 is used)
- *    vm_slots[0..255]:      numbers 1024..1279 (our VM-specific
+ *    vm_slots[0..287]:      numbers 1024..1311 (our VM-specific
  *                           range; current syscalls all fit here,
  *                           with plenty of headroom for additions)
  *
  *  Any other syscall number routes to the fallback handler, which
  *  defaults to returning -ENOSYS in a0.
  *
- *  Memory cost: 512 slots × sizeof(VmEcallHandler) → 2 KB on a
+ *  Memory cost: 544 slots × sizeof(VmEcallHandler) → 2 KB on a
  *  32-bit host. Dispatch cost: one range check, one array index,
  *  one indirect call. No hashing, no chain walks, no allocations.
  *
@@ -867,7 +894,7 @@
 #define VM_ECALL_LINUX_RANGE_START      0
 #define VM_ECALL_LINUX_RANGE_SIZE     256   /* covers 0..255       */
 #define VM_ECALL_VM_RANGE_START      1024
-#define VM_ECALL_VM_RANGE_SIZE        256   /* covers 1024..1279   */
+#define VM_ECALL_VM_RANGE_SIZE        288   /* covers 1024..1311   */
 
 typedef struct {
     VmEcallHandler  linux_slots[VM_ECALL_LINUX_RANGE_SIZE];
@@ -891,7 +918,7 @@ void vm_ecall_router_init(VmEcallRouter *r);
  * sees the same system pointer.
  *
  * syscall_num must be in one of the two supported ranges (0..255
- * or 1024..1279). Numbers outside these ranges return false.
+ * or 1024..1311). Numbers outside these ranges return false.
  *
  * Returns false if syscall_num is out of range or if a handler
  * is already registered (use vm_ecall_unregister first). */
