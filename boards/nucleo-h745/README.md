@@ -76,9 +76,9 @@ as on Linux and Windows.
 
 | Benchmark | This board, in a VM | This board, native | A desktop PC, in a VM (x86-64, Linux) |
 |---|---|---|---|
-| CoreMark (integer) | 554 CoreMark/s (56.7 interpreted) | 1867 CoreMark/s (3x) | 795 CoreMark/s |
-| LINPACK n=32, double | 13.2 MFLOPS (1.24 interpreted) | 43.7 MFLOPS (3x) | 20 MFLOPS |
-| LINPACK n=32, single | 14.2 MFLOPS (1.23 interpreted) | 84.1 MFLOPS (6x) | 20 MFLOPS |
+| CoreMark (integer) | 600 CoreMark/s (56.7 interpreted) | 1867 CoreMark/s (3x) | 795 CoreMark/s |
+| LINPACK n=32, double | 13.7 MFLOPS (1.24 interpreted) | 43.7 MFLOPS (3x) | 20 MFLOPS |
+| LINPACK n=32, single | 14.7 MFLOPS (1.23 interpreted) | 84.1 MFLOPS (6x) | 20 MFLOPS |
 | Whetstone | 62.6 MWIPS (11.3 interpreted) | 353 MWIPS (6x) | 210 MWIPS |
 | fputest | hash cc41f685, the same | (RISC-V only) | cc41f685 |
 
@@ -127,7 +127,8 @@ What got it there from 1.9 million (measured with fire.elf):
 | When its code fills the ITCM, only the oldest quarter goes | 26.0 million |
 | Its code a third smaller: a shared entry, exits a BL and a word, 16-bit forms, one compare a check | 26.2 million |
 | Its rarely run code described in data instead, and constants' addresses checked inline | 27.1 million |
-| Its blocks go on past branches, jumps, calls and returns, and a loop keeps its registers | 30.8 million |
+| Its blocks go on past branches, jumps, calls and returns, and a loop keeps its registers | 27.9 million |
+| No instruction spent on x0 (a move, a compare with 0), small constants or an address already in a register; a loop counts its flops in one | 28.5 million |
 
 The blocks took CoreMark from 36.1 to 49.6, Linpack from 1.04 to 1.21
 MFLOPS and Whetstone from 9.3 to 11.1 MWIPS. Their cache holds 1024
@@ -188,8 +189,8 @@ of its own to put things back: a few bytes say what to (its PC, the
 instructions and flops not run, the registers to store), and C reads
 them (`vm_jit_stopped`). An address known when it's translated (a
 constant in RODATA) needs only its region's length checked, inline. A
-RISC-V instruction in CoreMark takes 20 bytes, and all of its busy code
-54 KB, the same instructions often in more than one block: it fits, and
+RISC-V instruction in CoreMark takes 19 bytes, and all of its busy code
+50 KB, the same instructions often in more than one block: it fits, and
 stays. (It only just does: a block that's 16 instructions long already
 ends where another translation starts, for that.) The translations
 fill the ITCM's 63 KB in four chunks, in
@@ -201,9 +202,9 @@ again, stays in the newer three. A VM's turn (`cm7/vmhost.c`) is
 (`vm_step_slice`): ended partway, the next turn began at a PC that
 starts no block, so each turn built a new one, filling the block cache,
 whose flush took every translation with it (CoreMark 337 to 409; the
-longer turn, 409 to 435). In a VM: CoreMark 56.7 to 554, 30% of
-native; Linpack 1.24 to 13.2 MFLOPS in double precision and 1.23 to
-14.2 in single; Whetstone 11.3 to 62.6 MWIPS; fputest, whose code is
+longer turn, 409 to 435). In a VM: CoreMark 56.7 to 600, 32% of
+native; Linpack 1.24 to 13.7 MFLOPS in double precision and 1.23 to
+14.7 in single; Whetstone 11.3 to 62.6 MWIPS; fputest, whose code is
 more than the block cache holds, 6.8 s either way. The M7's library turns it on (`VM_JIT=1`,
 with a block cache of 4096 instructions, 52 KB of DTCM), and every hash
 is the same.

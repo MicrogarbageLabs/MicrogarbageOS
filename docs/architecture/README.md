@@ -111,7 +111,7 @@ How `vm_step` runs instructions:
   division, a float operation or a system call. So results and traps are
   always the interpreter's.
 
-On the M7, CoreMark in a VM scores 554 with the translator, against 56.7
+On the M7, CoreMark in a VM scores 600 with the translator, against 56.7
 interpreted and 1,867 native.
 
 ## 6. A scheduling round
