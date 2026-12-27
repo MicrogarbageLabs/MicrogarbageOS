@@ -375,6 +375,38 @@ void gfx_poly(GfxSurface *s, const GfxPoint *p, unsigned count, int kind, uint8_
 
 /* ---- text ---- */
 
+/* Each bit twice. */
+static unsigned doubled(unsigned v) {
+    v = (v | v << 4) & 0x0F0Fu;
+    v = (v | v << 2) & 0x3333u;
+    v = (v | v << 1) & 0x5555u;
+    return v | v << 1;
+}
+
+/* One quarter of every pixel of a glyph's row p, for the glyph at twice the
+ * size: the quarter towards row v and towards the pixels beside. `v2` is the
+ * row the other way; `out` holds a row's neighbours on the quarter's side, and
+ * `in` those on the other. A staircase gets its steps filled and its corners
+ * cut, and comes out as a slope; square corners and crossings stay. */
+#define QUARTER(p, v, v2, out, in)                                               \
+    turn = ~((v) ^ out(p)) & ((v) ^ (v2)) & (out(p) ^ in(p));                    \
+    quarter = ((p) & ~(turn & ~(v) & (in(v) | out(v2)))) | (~(p) & turn & (v) & ~out(v))
+#define ON_LEFT(row)  ((row) >> 1)
+#define ON_RIGHT(row) ((row) << 1 & 0xFFu)
+
+static void smooth(const uint8_t g[GFX_FONT_HEIGHT], uint16_t rows[2 * GFX_FONT_HEIGHT]) {
+    for (int r = 0; r < GFX_FONT_HEIGHT; r++) {
+        unsigned p = g[r], up = r ? g[r - 1] : 0u, down = r + 1 < GFX_FONT_HEIGHT ? g[r + 1] : 0u;
+        for (int half = 0; half < 2; half++) {
+            unsigned v = half ? down : up, v2 = half ? up : down, turn, quarter, row;
+            QUARTER(p, v, v2, ON_LEFT, ON_RIGHT);
+            row = doubled(quarter & 0xFFu) & 0xAAAAu;
+            QUARTER(p, v, v2, ON_RIGHT, ON_LEFT);
+            rows[2 * r + half] = (uint16_t)(row | (doubled(quarter & 0xFFu) & 0x5555u));
+        }
+    }
+}
+
 int gfx_text(GfxSurface *s, int x, int y, const char *text, unsigned count,
              int font, int scale, uint8_t fg, uint8_t bg, bool opaque) {
     if (scale < 1) scale = 1;
@@ -386,19 +418,24 @@ int gfx_text(GfxSurface *s, int x, int y, const char *text, unsigned count,
     s->cost += count * 4u;
     if (y >= s->clip.y1 || bottom <= s->clip.y0) return end;
 
+    int fine = scale % 2 == 0, rows = fine ? 2 * GFX_FONT_HEIGHT : GFX_FONT_HEIGHT;
+    int dot = fine ? scale / 2 : scale;
+
     for (unsigned i = 0; i < count; i++) {
         int w;
         const uint8_t *g = gfx_font_glyph(font, (unsigned char)text[i], &w);
         if (x < s->clip.x1 && x + w * scale > s->clip.x0) {
-            for (int r = 0; r < GFX_FONT_HEIGHT; r++) {
-                unsigned bits = g[r];
-                for (int c = 0; bits & 0xFF; ) {      /* each run of ink */
+            uint16_t big[2 * GFX_FONT_HEIGHT];
+            if (fine) smooth(g, big);
+            for (int r = 0; r < rows; r++) {
+                unsigned bits = fine ? big[r] : (unsigned)g[r] << 8;
+                for (int c = 0; bits & 0xFFFF; ) {    /* each run of ink */
                     int from;
-                    while (!(bits & 0x80)) { bits <<= 1; c++; }
+                    while (!(bits & 0x8000)) { bits <<= 1; c++; }
                     from = c;
-                    while (bits & 0x80) { bits <<= 1; c++; }
-                    box(s, x + from * scale, y + r * scale,
-                        x + c * scale, y + (r + 1) * scale, fg);
+                    while (bits & 0x8000) { bits <<= 1; c++; }
+                    box(s, x + from * dot, y + r * dot,
+                        x + c * dot, y + (r + 1) * dot, fg);
                 }
             }
         }

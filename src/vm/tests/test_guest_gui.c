@@ -50,7 +50,7 @@ static uint32_t _vm_sys1(uint32_t call, uint32_t a) { (void)call; return a; }
 
 static uint8_t       g_px[GFX_BYTES(400, 240, 8)], g_kept[sizeof g_px];
 static GfxSurface    g_s;
-static unsigned      g_format = 1, g_width = 128, g_height = 64, g_shown;
+static unsigned      g_format = 1, g_width = 128, g_height = 64, g_scale, g_shown;
 static InputEvent    g_event[64];
 static int           g_event_at, g_event_count;
 GfxScreenInfo gfx_screen;
@@ -61,6 +61,7 @@ int gfx_open(void) {
     gfx_screen.width = (uint16_t)g_width;
     gfx_screen.height = (uint16_t)g_height;
     gfx_screen.format = (uint8_t)g_format;
+    gfx_screen.scale = (uint8_t)g_scale;
     return 0;
 }
 void gfx_close(void) {}
@@ -202,7 +203,7 @@ HXTEST(a_change_paints_what_a_full_redraw_would) {
         gui_show(&all);
         for (int i = 0; i < 1200; i++) {
             for (int n = rand() % 3; n >= 0; n--)
-                switch (rand() % 20) {
+                switch (rand() % 21) {
                 case 0: g_tick++; break;
                 case 1: g_volume = rand() % 130 - 10; break;       /* and outside its range */
                 case 2: g_load = rand() % 101; break;
@@ -216,7 +217,8 @@ HXTEST(a_change_paints_what_a_full_redraw_would) {
                 case 10: if (rand() % 3 == 0) gui_show(&form); break;
                 case 11: if (rand() % 3 == 0) memset(g_name, 'i', (size_t)rand() % sizeof g_name); break;
                 case 12: if (rand() % 3 == 0) g_name[rand() % (int)(sizeof g_name - 1)] = 0; break;
-                case 13: case 14: case 15: letter((char)(' ' + rand() % 95)); break;
+                case 13: if (rand() % 4 == 0) gui_resize(rand() % 5); break;
+                case 14: case 15: case 16: letter((char)(' ' + rand() % 95)); break;
                 default: key(k_keys[(unsigned)rand() % sizeof k_keys], rand() % 4 ? 0 : INPUT_SHIFT); break;
                 }
             HXREQUIRE_EQ_INT(gui_step(), 1);
@@ -450,6 +452,51 @@ HXTEST(a_dialog_has_the_keys_until_it_closes) {
     HXREQUIRE_EQ_INT(g_volume, 41);
     HXREQUIRE(same_as_all());
     HXREQUIRE_EQ_INT(press_key(INPUT_KEY_ESCAPE), 0);
+}
+
+HXTEST(letters_are_as_big_as_the_screen_needs) {
+    static const struct { unsigned w, h, says; int scale; } k_screens[] = {
+        { 128, 64, 0, 1 }, { 240, 128, 0, 1 }, { 319, 240, 0, 1 }, { 320, 199, 0, 1 }, { 320, 200, 0, 2 },
+        { 240, 320, 0, 2 }, { 400, 240, 0, 2 }, { 400, 240, 1, 1 }, { 128, 64, 2, 2 }, { 400, 240, 200, 4 } };
+    for (unsigned i = 0; i < sizeof k_screens / sizeof k_screens[0]; i++) {
+        g_scale = k_screens[i].says;
+        start(k_screens[i].w, k_screens[i].h, 1);
+        g_scale = 0;
+        HXREQUIRE_EQ_INT(gui_scale, k_screens[i].scale);
+    }
+}
+
+HXTEST(a_new_size_keeps_the_keys_where_they_were) {
+    start(240, 128, 1);
+    gui_show(&all);
+    gui_step();
+    press_key(INPUT_KEY_DOWN);
+    press_key(INPUT_KEY_DOWN);
+    int focus = all.focus, high = all.state[focus].box.h;
+    gui_resize(2);
+    gui_step();
+    HXREQUIRE_EQ_INT(all.focus, focus);
+    HXREQUIRE_EQ_INT(all.state[focus].box.h, 2 * high);
+    HXREQUIRE_EQ_INT(out_of_view(&all), 0);
+    HXREQUIRE(same_as_all());
+    press_key(INPUT_KEY_RIGHT);
+    HXREQUIRE_EQ_INT(g_wave, 1);
+}
+
+HXTEST(an_icon_grows_with_the_letters) {
+    start(100, 60, 1);
+    for (int scale = 1; scale <= 4; scale++) {
+        gui_resize(scale);
+        gfx_clear(&g_s, 0);
+        GuiItem it = GUI_ICON(&k_dot, 7, 8);       /* 7: the last column isn't its */
+        draw_icon(&it, box(3, 5, 7 * scale, 8 * scale), 1);
+        for (int y = 0; y < 60; y++)
+            for (int x = 0; x < 100; x++) {
+                int col = (x - 3 + scale) / scale - 1, row = (y - 5 + 2 * scale) / scale - 2;
+                bool in = x >= 3 && y >= 5 && col < 7 && row < 8 && (k_dot_rows[row] >> (7 - col) & 1);
+                HXREQUIRE((gfx_get(&g_s, x, y) != 0) == in);
+            }
+    }
 }
 
 static const int k_five = 5;

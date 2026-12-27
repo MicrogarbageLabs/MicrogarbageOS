@@ -39,7 +39,7 @@ static uint32_t      g_now;
 static uint32_t now_ms(void *u) { (void)u; return g_now; }
 
 static void start(void) {
-    DisplayInfo    info = { W, H, GFX_8BIT, 0, 1, 1 };
+    DisplayInfo    info = { W, H, GFX_8BIT, 0, 1, 1, 0 };
     VmSystemConfig cfg = {
         .shared_storage = g_shared, .shared_storage_size = sizeof g_shared,
         .local_storage = g_local, .local_storage_size = sizeof g_local,
@@ -139,7 +139,7 @@ HXTEST(a_slow_panel) {
     static const DisplayBackend slow = { .present = slow_present };
     for (int buffers = 1; buffers <= 2; buffers++) {
         int sent = 0;
-        DisplayInfo info = { W, H, GFX_8BIT, 0, 1, 1 };
+        DisplayInfo info = { W, H, GFX_8BIT, 0, 1, 1, 0 };
         start();
         HXREQUIRE(display_init(&g_d, &info, &slow, &sent, g_buf[0], buffers == 2 ? g_buf[1] : NULL));
         VmHostTransport *t = &g_con.transport;

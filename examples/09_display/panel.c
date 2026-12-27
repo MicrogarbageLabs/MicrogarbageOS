@@ -45,12 +45,13 @@ static int wave_at(int phase) {
 }
 
 static void draw_trace(GuiBox b) {
-    int mid = b.y + b.h / 2, high = b.h / 2 - 3, last = 0;
+    int mid = b.y + b.h / 2, high = b.h / 2 - 2 - gui_scale, last = 0;
     gfx_rect(b.x, b.y, b.w, b.h, gui_colors.line);
     for (int x = b.x + 2; x < b.x + b.w - 2; x += 4) gfx_pixel(x, mid, gui_colors.line);
     for (int x = 1; x < b.w - 1; x++) {
-        int y = mid - wave_at(x * 4 + g_time) * high / 256;
-        if (x > 1) gfx_line(b.x + x - 1, last, b.x + x, y, gui_colors.ink);
+        int y = mid - wave_at(x * 4 / gui_scale + g_time) * high / 256;
+        for (int k = 0; x > 1 && k < gui_scale; k++)         /* as thick as the letters */
+            gfx_line(b.x + x - 1, last + k, b.x + x, y + k, gui_colors.ink);
         last = y;
     }
 }

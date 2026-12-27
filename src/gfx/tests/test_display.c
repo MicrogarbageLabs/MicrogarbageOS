@@ -116,7 +116,7 @@ static void finish_copy(Rig *g) {
 static const DisplayBackend k_rig = { rig_present, rig_palette, rig_copy };
 
 static void rig_open(Rig *g, int format, int buffers, unsigned flags, int ax, int ay) {
-    DisplayInfo info = { W, H, (uint8_t)format, (uint8_t)flags, (uint8_t)ax, (uint8_t)ay };
+    DisplayInfo info = { W, H, (uint8_t)format, (uint8_t)flags, (uint8_t)ax, (uint8_t)ay, 0 };
     memset(g, 0, sizeof *g);
     memset(g->picture, 0x5A, sizeof g->picture);        /* a panel wakes up with rubbish */
     g->scanout = (flags & DISPLAY_SCANOUT) != 0;
@@ -331,7 +331,7 @@ HXTEST(the_dump_writes_what_was_drawn) {
     snprintf(prefix, sizeof prefix, "%s/frame", hxtests_dir());
     DisplayDump  p = { .prefix = prefix, .panel = panel, .width = 9, .height = 5,
                        .format = 1, .paper = 0x102030, .ink = 0xFFEEDD };
-    DisplayInfo  info = { 9, 5, 1, 0, 0, 0 };
+    DisplayInfo  info = { 9, 5, 1, 0, 0, 0, 0 };
     Display      d;
     HXREQUIRE(display_init(&d, &info, &display_dump, &p, buf, NULL));
     gfx_pixel(display_draw(&d), 8, 1, 1);

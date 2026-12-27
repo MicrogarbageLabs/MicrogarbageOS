@@ -70,7 +70,8 @@ void gfx_fill_polygon(const GfxPoint *p, unsigned count, int color);
 void gfx_place(GfxPoint *out, const GfxPoint *in, unsigned count,
                int32_t cos_q16, int32_t sin_q16, int x, int y);
 
-/* font: GFX_FONT_MONO or GFX_FONT_PROP, 8 * scale pixels high. bg -1: what's
+/* font: GFX_FONT_MONO or GFX_FONT_PROP, 8 * scale pixels high; smoothed at an
+ * even scale. bg -1: what's
  * behind shows through. Returns the x after the text. */
 int gfx_text(int x, int y, const char *text, int font, int scale, int fg, int bg);
 int gfx_text_size(const char *text, int font, int scale);       /* its width */

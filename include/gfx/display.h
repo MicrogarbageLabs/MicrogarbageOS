@@ -50,6 +50,8 @@ typedef struct {
     uint8_t  align_x, align_y;   /* changed rectangles are widened to multiples
                                   * of these (0 is 1): a panel written in whole
                                   * lines has align_x = its width */
+    uint8_t  scale;              /* how many times 8 pixels high letters should be
+                                  * to read well on it; 0: programs guess */
 } DisplayInfo;
 
 struct Display;

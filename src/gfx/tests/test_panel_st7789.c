@@ -205,7 +205,7 @@ HXTEST(wrong_arguments) {
     HXCHECK(!st7789_init(&g_panel, &k_bus, NULL, 0, 4, g_work, 64));
     HXCHECK(!st7789_init(&g_panel, &k_bus, NULL, 0, GFX_8BIT, g_work, 7));
     /* A display that isn't this panel's size. */
-    DisplayInfo info = { 128, 64, GFX_8BIT, 0, 1, 1 };
+    DisplayInfo info = { 128, 64, GFX_8BIT, 0, 1, 1, 0 };
     start(0, GFX_8BIT, 64, false, false);
     HXREQUIRE(display_init(&g_d, &info, &st7789_backend, &g_panel, g_buf[0], NULL));
     HXCHECK_EQ_INT(DISPLAY_FAILED, display_present(&g_d, 0));

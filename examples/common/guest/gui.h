@@ -21,7 +21,8 @@
  *  yours. Change a variable and the screen follows: gui_step looks for
  *  what differs from the last time and draws only that. There are no
  *  coordinates: items take the screen's width, and a window too tall for
- *  it scrolls. So one program fits 128x64 and 400x240.
+ *  it scrolls. So one program fits 128x64 and 400x240, where everything
+ *  is twice the size to be read as easily: see gui_scale.
  *
  *  Meant for 1-bit screens; on an 8-bit one the same shapes take their
  *  colours from gui_colors.
@@ -56,9 +57,10 @@ typedef struct {
     uint8_t     kind;
     uint8_t     beside;                /* 1: on the same row as the item before */
     uint8_t     align;                 /* GUI_TEXT: GUI_LEFT... */
-    uint8_t     scale;                 /* GUI_TEXT, GUI_VALUE: letters 8 * scale high */
+    uint8_t     scale;                 /* GUI_TEXT, GUI_VALUE: letters this many times
+                                        * the size of the others */
     uint8_t     decimals;              /* 1 shows 225 as 22.5 */
-    int16_t     width, height;         /* pixels; 0: what fits */
+    int16_t     width, height;         /* pixels, times gui_scale; 0: what fits */
     const char *text;
     const char *unit;                  /* after the number */
     int        *value;
@@ -71,7 +73,8 @@ typedef struct {
     char       *typed;                 /* GUI_FIELD: the text, ending in 0 */
     const char *accept;                /* GUI_FIELD: the characters it takes; NULL: all */
     void      (*draw)(GuiBox box);     /* GUI_CANVAS */
-    const GfxPicture *picture;         /* GUI_ICON: 1-bit, width x height */
+    const GfxPicture *picture;         /* GUI_ICON: 1-bit, width x height, drawn
+                                        * gui_scale times as big */
 } GuiItem;
 
 /* What the library remembers about an item. */
@@ -149,6 +152,13 @@ void gui_hide(GuiWindow *w);           /* NULL: the one on top */
 void gui_redraw(void);                 /* everything: after changing gui_colors */
 
 #define GUI_MAX_WINDOWS 6
+
+/* How big everything is: 1 has letters 8 pixels high, 2 has 16. gui_open takes
+ * what the screen's own description says, or else 2 from 320x200 up. Read it to
+ * draw a canvas to match; gui_resize changes it, 1 to GUI_MAX_SCALE. */
+extern int gui_scale;
+void gui_resize(int scale);
+#define GUI_MAX_SCALE 4
 
 /* By what they're for. gui_open sets them for the screen's format. A canvas
  * should draw with ink on paper. */

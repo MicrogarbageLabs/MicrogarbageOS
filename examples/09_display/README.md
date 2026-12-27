@@ -74,7 +74,9 @@ is a notepad to type on, `panel.elf` an instrument's front panel.
 - **A graphical interface** (`panel.c`, with `../common/guest/gui.h`):
   buttons, sliders, lists, text fields and windows, declared as a list of
   items that show the program's variables. It is made for 1-bit screens and
-  lays itself out for any size; `--color` gives the same shapes in colour.
+  lays itself out for any size, with letters twice as big from 320x200 up
+  (`--letters=N` says what the screen needs); `--color` gives the same
+  shapes in colour.
 - **A USB keyboard** (`keys.c`, with `../common/guest/input.h`). The
   window's keys go to a pretend USB keyboard, and through the USB host as
   they would on a device with a real one. See `docs/usb-host.md`.

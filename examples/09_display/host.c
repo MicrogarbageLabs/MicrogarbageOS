@@ -155,6 +155,7 @@ static void usage(void) {
           "  --files=DIR    this folder as /host, to read\n"
           "  --size=WxH     the screen, 128x64 unless given (up to 1024x1024)\n"
           "  --color        8-bit colour; otherwise 1-bit\n"
+          "  --letters=N    say the screen needs letters N times as big (programs guess)\n"
           "  --scale=N      window pixels a dot, 1 to 16 (5)\n"
           "  --no-dots      no gap between the dots\n"
           "  --buffers=N    1 or 2 (2)\n"
@@ -240,6 +241,7 @@ int main(int argc, char **argv) {
     const InputLayout *layout = &input_layout_us;
     bool        unplugged = false;
     unsigned    width = 0, height = 0, buffers = 2;
+    int         letters = 0;
     DisplayHxuiConfig cfg = { .title = "microgarbage display", .format = GFX_1BIT, .scale = 0,
                               .dots = true, .paper = 0xB4C2A2, .ink = 0x1F2A24 };
 
@@ -247,6 +249,7 @@ int main(int argc, char **argv) {
         const char *a = argv[i];
         if (sscanf(a, "--size=%ux%u", &width, &height) == 2) continue;
         if (sscanf(a, "--scale=%d", &cfg.scale) == 1) continue;
+        if (sscanf(a, "--letters=%d", &letters) == 1 && letters >= 0 && letters <= 16) continue;
         if (sscanf(a, "--buffers=%u", &buffers) == 1) continue;
         if (sscanf(a, "--bus=%u", &cfg.bus_khz) == 1) continue;
         if (sscanf(a, "--frames=%u", &g_max_frames) == 1) continue;
@@ -293,7 +296,7 @@ int main(int argc, char **argv) {
     if (!unplugged) usb_sim_plug(&g_port, true);
 
     /* The display: a window, or image files. */
-    DisplayInfo info = { (uint16_t)width, (uint16_t)height, cfg.format, 0, 1, 1 };
+    DisplayInfo info = { (uint16_t)width, (uint16_t)height, cfg.format, 0, 1, 1, (uint8_t)letters };
     DisplayDump images = { .prefix = dump, .panel = g_panel, .width = info.width,
                           .height = info.height, .format = cfg.format,
                           .paper = cfg.paper, .ink = cfg.ink };

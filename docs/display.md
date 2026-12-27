@@ -83,7 +83,9 @@ so fonts and icons should be 1-bit.
 **Text** comes in two built-in fonts that cover ASCII, their bitmaps
 drawn for this repo (CC0), 8 rows high and scaled by whole numbers: one 6
 pixels a character for numbers and tables, and a proportional one for a
-GUI. An app can stamp a font of its own.
+GUI. An even scale is smoothed: slopes are filled in and round corners cut,
+while square corners and crossings stay square. At twice the size that
+looks like a font drawn 16 pixels high, and it takes no memory. An app can stamp a font of its own.
 
 **Primitives**, outlined or filled: rectangles, rectangles with round
 corners, ellipses and circles, and polygons (up to 64 points, even-odd).
@@ -348,7 +350,14 @@ GUI_WINDOW(sound, "Sound",
   Pictures and lists take the height that's left. A window too tall for the
   screen scrolls, a whole row at a time.
 - **No allocation.** The items are `const`, 68 bytes each; what the library
-  remembers about one is 16 more. About 11 KB of code for all of it (-Os; 13 KB at -O2).
+  remembers about one is 16 more. About 12 KB of code for all of it (-Os;
+  14.5 KB at -O2).
+- **Letters to suit the screen.** 8 pixels high is right for 128x64, but is
+  1.2 mm on a 2.7-inch 400x240 panel and 1 mm on a 2-inch 320x240 one. So
+  everything but the thin lines, icons included, is `gui_scale` times as
+  big. That is what the screen's description says (`DisplayInfo.scale`), or
+  else 2 from 320x200 up, either way round, and 1 below. `gui_resize`
+  changes it while the app runs. A size too big for a screen cuts long rows.
 - **Items:** text, value, bar, icon, line and canvas (the app draws it);
   button, checkbox, number, slider, choice, list and text field take the keys.
 - **A text field** edits a `char` array of the app's, as it is typed:
@@ -363,10 +372,8 @@ It is designed in 1-bit; on a 256-colour screen `gui_colors` gives the same
 shapes their colours. The item with the keys is inverted. One that can't be
 used loses a pixel in four: at one in two the letters can't be read.
 
-**Not in it yet:** text of several lines, selecting and copying, tabs, a settings screen made from a table,
-a mouse or touch, and **bigger letters** for a fine panel. The font is 8
-pixels high: right for 128x64, but 1.2 mm on the 2.7-inch 400x240 panel and
-1 mm on the 2-inch 320x240 one.
+**Not in it yet:** text of several lines, selecting and copying, tabs, a
+settings screen made from a table, a mouse or touch.
 
 **Redrawing.** A window is a rectangle with a list of widgets, and the
 windows are a short stack, back to front. Anything that changes the

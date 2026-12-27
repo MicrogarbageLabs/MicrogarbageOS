@@ -58,6 +58,7 @@ static void handle_open(VmCpu *cpu, void *system) {
         .height  = g_display->info.height,
         .format  = g_display->info.format,
         .buffers = g_display->buffer[1] ? 2 : 1,
+        .scale   = g_display->info.scale,
     };
     memcpy(out, &info, sizeof info);
     g_owner = cpu->vm_id;

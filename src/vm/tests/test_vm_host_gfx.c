@@ -46,7 +46,7 @@ static bool start(int format, bool screen) {
         .local_storage = g_local, .local_storage_size = sizeof g_local,
         .max_vms = 2, .spawn_data_kb = 8,
     };
-    DisplayInfo info = { W, H, (uint8_t)format, 0, 1, 1 };
+    DisplayInfo info = { W, H, (uint8_t)format, 0, 1, 1, 3 };
     memset(g_data, 0, sizeof g_data);
     memset(&g_dump, 0, sizeof g_dump);
     g_dump.panel = g_panel;
@@ -95,6 +95,7 @@ HXTEST(open_draw_present_close) {
     HXCHECK_EQ_INT(H, info.height);
     HXCHECK_EQ_INT(8, info.format);
     HXCHECK_EQ_INT(1, info.buffers);
+    HXCHECK_EQ_INT(3, info.scale);
 
     uint32_t n = fill_cmd(0, 0, 3, 4, 5, 6, 77);
     HXCHECK_EQ_INT((int)n, call(0, SYS_GFX_DRAW, DATA, n, 0));
@@ -203,7 +204,7 @@ static uint8_t g_demo_local[512 * 1024];
 
 static void run_demo(const uint8_t *elf, size_t size, int buffers, unsigned flags, uint8_t *panel) {
     static Display d;
-    DisplayInfo    info = { 128, 64, GFX_8BIT, (uint8_t)flags, 1, 1 };
+    DisplayInfo    info = { 128, 64, GFX_8BIT, (uint8_t)flags, 1, 1, 0 };
     DisplayDump    p = { .panel = panel, .width = 128, .height = 64, .format = GFX_8BIT };
     VmSystemConfig cfg = {
         .shared_storage = g_shared, .shared_storage_size = sizeof g_shared,

@@ -12,19 +12,22 @@
 #include "gui.h"
 #include "vm_runtime.h"
 
-#define ROW        10                  /* a line of text and its margin */
-#define BUTTON_H   12                  /* a line of paper above it */
-#define FIELD_H    13                  /* likewise; a frame, and text clear of it */
-#define TITLE_H    11
-#define PAD        2                   /* the window's edge to its items */
-#define GAP        4                   /* between items on a row */
-#define BAR_W      4                   /* the scroll bar's */
-#define CONTROL    40                  /* a control's least width... */
-#define CONTROL_MAX 140                /* ...and most */
+/* Sizes grow with gui_scale; lines stay one pixel wide. */
+#define U(n)       ((n) * gui_scale)
+#define ROW        U(10)               /* a line of text and its margin */
+#define BUTTON_H   U(12)                 /* a line of paper above it */
+#define FIELD_H    U(13)               /* likewise; a frame, and text clear of it */
+#define TITLE_H    U(11)
+#define PAD        U(2)                /* the window's edge to its items */
+#define GAP        U(4)                /* between items on a row */
+#define BAR_W      U(4)                /* the scroll bar's */
+#define CONTROL    U(40)               /* a control's least width... */
+#define CONTROL_MAX U(140)             /* ...and most */
 #define FRAME      2                   /* a dialog's: a line of paper, one of ink */
 #define AREAS      6
 
 GuiColors gui_colors;
+int       gui_scale = 1;
 
 static GuiWindow *g_stack[GUI_MAX_WINDOWS];
 static int        g_windows;
@@ -111,7 +114,7 @@ static const char *format(char out[32], const GuiItem *it, int v) {
 
 static int enabled(const GuiItem *it) { return !it->enabled || *it->enabled; }
 static int takes_keys(const GuiItem *it) { return it->kind >= GUI_KIND_BUTTON && enabled(it); }
-static int scale_of(const GuiItem *it) { return it->scale ? it->scale : 1; }
+static int scale_of(const GuiItem *it) { return U(it->scale ? it->scale : 1); }
 static int names_of(const GuiItem *it) { return it->length ? *it->length : it->max; }
 static int text_width(const char *s, int scale) { return s ? gfx_text_size(s, GFX_FONT_PROP, scale) : 0; }
 
@@ -130,35 +133,35 @@ static int stretches(const GuiItem *it) {
 static int number_width(const GuiItem *it) {
     char s[32];
     if (it->kind == GUI_KIND_VALUE) return text_width(format(s, it, *it->value), scale_of(it));
-    int a = text_width(format(s, it, it->min), 1);
-    return most(a, text_width(format(s, it, it->max), 1));
+    int a = text_width(format(s, it, it->min), gui_scale);
+    return most(a, text_width(format(s, it, it->max), gui_scale));
 }
 
-static int names_width(const GuiItem *it) {
+static int names_width(const GuiItem *it, int scale) {
     int w = 0;
-    for (int i = 0; i < names_of(it); i++) w = most(w, text_width(it->names[i], 1));
+    for (int i = 0; i < names_of(it); i++) w = most(w, text_width(it->names[i], scale));
     return w;
 }
 
 static int control_width(const GuiItem *it) {
     switch (it->kind) {
-    case GUI_KIND_VALUE:  return it->names ? names_width(it) * scale_of(it) : number_width(it);
-    case GUI_KIND_CHECK:  return 9;
-    case GUI_KIND_NUMBER: return number_width(it) + 14;
-    case GUI_KIND_CHOICE: return names_width(it) + 14;
+    case GUI_KIND_VALUE:  return it->names ? names_width(it, scale_of(it)) : number_width(it);
+    case GUI_KIND_CHECK:  return U(9);
+    case GUI_KIND_NUMBER: return number_width(it) + U(14);
+    case GUI_KIND_CHOICE: return names_width(it, gui_scale) + U(14);
     case GUI_KIND_SLIDER: return CONTROL + GAP + number_width(it);
-    case GUI_KIND_FIELD:  return most(least(it->max - 1, 16) * 6 + 5, 20);
+    case GUI_KIND_FIELD:  return most(least(it->max - 1, 16) * U(6) + U(5), U(20));
     default:              return CONTROL;
     }
 }
 
 static int natural_width(const GuiItem *it) {
     int text = text_width(it->text, scale_of(it));
-    if (it->width) return it->width;
-    if (has_control(it)) return 2 + (text ? text + GAP : 0) + control_width(it);
-    if (it->kind == GUI_KIND_BUTTON) return most(text + 12, 44);
-    if (it->kind == GUI_KIND_LIST) return names_width(it) + 10;
-    return most(text + 2, 8);
+    if (it->width) return U(it->width);
+    if (has_control(it)) return U(2) + (text ? text + GAP : 0) + control_width(it);
+    if (it->kind == GUI_KIND_BUTTON) return most(text + U(12), U(44));
+    if (it->kind == GUI_KIND_LIST) return names_width(it, gui_scale) + U(10);
+    return most(text + U(2), U(8));
 }
 
 /* Takes the row's spare width, before items that are as wide as their text. */
@@ -168,14 +171,14 @@ static int wants_width(const GuiItem *it) {
 }
 
 static int natural_height(const GuiItem *it) {
-    if (it->height) return it->height;
+    if (it->height) return U(it->height);
     switch (it->kind) {
-    case GUI_KIND_LINE:   return 5;
+    case GUI_KIND_LINE:   return U(5);
     case GUI_KIND_BUTTON: return BUTTON_H;
     case GUI_KIND_FIELD:  return FIELD_H;
     case GUI_KIND_LIST:   return 3 + 2 * ROW;
-    case GUI_KIND_CANVAS: return 20;
-    default:              return 8 * scale_of(it) + 2;
+    case GUI_KIND_CANVAS: return U(20);
+    default:              return 8 * scale_of(it) + U(2);
     }
 }
 
@@ -186,8 +189,8 @@ static int list_lines(const GuiState *st) { return most((st->box.h - 2) / ROW, 1
 /* The part of a window its items are in, on the screen. */
 static GuiBox inside(const GuiWindow *w) {
     int edge = w->dialog ? FRAME : 0, title = w->title ? TITLE_H : 0;
-    return box(w->box.x + edge + PAD, w->box.y + edge + title + 1,
-               w->box.w - 2 * (edge + PAD), w->box.h - 2 * edge - title - (w->dialog ? 2 : 1));
+    return box(w->box.x + edge + PAD, w->box.y + edge + title + U(1),
+               w->box.w - 2 * (edge + PAD), w->box.h - 2 * edge - title - (w->dialog ? U(2) : U(1)));
 }
 
 static GuiBox on_screen(const GuiWindow *w, int i) {
@@ -247,7 +250,7 @@ static int lay_rows(GuiWindow *w, int width, int spare) {
 static void lay_out(GuiWindow *w) {
     GuiBox all = screen();
     int edge = w->dialog ? FRAME : 0;
-    int extra_w = 2 * (edge + PAD), extra_h = 2 * edge + (w->title ? TITLE_H : 0) + (w->dialog ? 2 : 1);
+    int extra_w = 2 * (edge + PAD), extra_h = 2 * edge + (w->title ? TITLE_H : 0) + (w->dialog ? U(2) : U(1));
 
     /* Labels alone on their rows share a column, so the controls line up. */
     w->split = 0;
@@ -259,7 +262,7 @@ static void lay_out(GuiWindow *w) {
     if (!w->place.w) {
         w->box = all;
         if (w->dialog) {
-            int wide = text_width(w->title, 1) + 8;
+            int wide = text_width(w->title, gui_scale) + U(8);
             for (int i = 0, end; i < w->count; i = end) {
                 int sum = -GAP;
                 end = row_end(w, i);
@@ -267,7 +270,7 @@ static void lay_out(GuiWindow *w) {
                     const GuiItem *it = &w->items[k];
                     int n = natural_width(it);
                     if (end == i + 1 && !it->width && has_control(it))
-                        n = most(n, 2 + w->split + control_width(it));
+                        n = most(n, U(2) + w->split + control_width(it));
                     sum += n + GAP;
                 }
                 wide = most(wide, sum);
@@ -289,8 +292,8 @@ static void lay_out(GuiWindow *w) {
 static GuiBox control_box(const GuiWindow *w, int i, GuiBox b) {
     const GuiItem *it = &w->items[i];
     int text = text_width(it->text, scale_of(it)), alone = !it->beside && row_end(w, i) == i + 1;
-    int at = 1 + (alone ? w->split : text ? text + GAP : 0), wide = b.w - at - 1;
-    if (it->kind == GUI_KIND_FIELD) return box(b.x + at, b.y + 1, wide + 1, b.h - 1);
+    int at = U(1) + (alone ? w->split : text ? text + GAP : 0), wide = b.w - at - U(1);
+    if (it->kind == GUI_KIND_FIELD) return box(b.x + at, b.y + U(1), wide + U(1), b.h - U(1));
     return box(b.x + at, b.y, least(wide, CONTROL_MAX), b.h);
 }
 
@@ -305,10 +308,10 @@ static int typed_length(const GuiItem *it) {
 
 static int char_width(char c) {
     char s[2] = { c, 0 };
-    return gfx_text_size(s, GFX_FONT_PROP, 1);
+    return gfx_text_size(s, GFX_FONT_PROP, gui_scale);
 }
 
-static int field_room(GuiBox control) { return control.w - 5; }    /* for its text */
+static int field_room(GuiBox control) { return control.w - 2 - U(3); }    /* for its text */
 
 /* Keeps the cursor in the text and in view, with as much text as fits. */
 static void settle_field(GuiWindow *w) {
@@ -425,9 +428,23 @@ static void grey_out(GuiBox b, int paper) {
 
 /* A triangle pointing left (by -1) or right, 4 wide and 7 high. */
 static void arrow(int x, int y, int by, int color) {
-    for (int i = 0; i < 4; i++) {
-        int across = by < 0 ? x + i : x + 3 - i;
-        gfx_fill_rect(across, y + 3 - i, 1, 2 * i + 1, color);
+    int last = U(4) - 1;
+    for (int i = 0; i <= last; i++) {
+        int across = by < 0 ? x + i : x + last - i;
+        gfx_fill_rect(across, y + last - i, 1, 2 * i + 1, color);
+    }
+}
+
+/* An icon, by its runs of ink: a stamp is only ever as big as its image. */
+static void draw_icon(const GuiItem *it, GuiBox b, int ink) {
+    const GfxPicture *p = it->picture;
+    for (int y = 0; y < it->height; y++) {
+        const uint8_t *row = (const uint8_t *)p->pixels + (uint32_t)y * p->stride;
+        for (int x = 0, from = 0; x <= it->width; x++) {
+            if (x < it->width && row[x >> 3] >> (7 - (x & 7)) & 1) continue;
+            if (x > from) gfx_fill_rect(b.x + U(from), b.y + U(y), U(x - from), U(1), ink);
+            from = x + 1;
+        }
     }
 }
 
@@ -439,12 +456,12 @@ static void draw_list(const GuiItem *it, const GuiState *st, GuiBox b, int focus
         int y = b.y + 1 + i * ROW, at = st->top + i, chosen = at == *it->value;
         if (chosen && focused) gfx_fill_rect(b.x + 1, y, b.w - 2 - bar, ROW, c->focus);
         else if (chosen) gfx_rect(b.x + 2, y, b.w - 4 - bar, ROW, c->line);
-        gfx_text(b.x + 4, y + 1, it->names[at], GFX_FONT_PROP, 1, chosen && focused ? c->focus_ink : c->ink, -1);
+        gfx_text(b.x + U(4), y + U(1), it->names[at], GFX_FONT_PROP, gui_scale, chosen && focused ? c->focus_ink : c->ink, -1);
     }
     if (bar) {
-        int room = b.h - 4, size = most(room * lines / count, 4);
+        int room = b.h - 4, size = most(room * lines / count, U(4));
         gfx_fill_rect(b.x + b.w - BAR_W, b.y + 2 + (room - size) * st->top / (count - lines),
-                      2, size, c->fill);
+                      U(2), size, c->fill);
     }
 }
 
@@ -461,29 +478,29 @@ static void draw_control(const GuiItem *it, GuiBox b, int ink, int line, int fil
     int  v = *it->value, mid = b.y + b.h / 2;
     switch (it->kind) {
     case GUI_KIND_VALUE:
-        gfx_text(b.x, b.y + 1, shown(s, it), GFX_FONT_PROP, scale_of(it), ink, -1);
+        gfx_text(b.x, b.y + U(1), shown(s, it), GFX_FONT_PROP, scale_of(it), ink, -1);
         break;
     case GUI_KIND_CHECK:
-        gfx_rect(b.x, mid - 4, 9, 9, line);
-        if (v) gfx_fill_rect(b.x + 2, mid - 2, 5, 5, fill);
+        gfx_rect(b.x, mid - U(4), U(8) + 1, U(8) + 1, line);
+        if (v) gfx_fill_rect(b.x + U(2), mid - U(2), U(4) + 1, U(4) + 1, fill);
         break;
     case GUI_KIND_BAR:
-        gfx_rect(b.x, b.y + 1, b.w, b.h - 2, line);
-        gfx_fill_rect(b.x + 2, b.y + 3, place_of(it, b.w - 4), b.h - 6, fill);
+        gfx_rect(b.x, b.y + U(1), b.w, b.h - U(2), line);
+        gfx_fill_rect(b.x + 2, b.y + U(1) + 2, place_of(it, b.w - 4), b.h - U(2) - 4, fill);
         break;
     case GUI_KIND_SLIDER: {
-        int wide = b.w - GAP - number_width(it), at = place_of(it, wide - 3);
+        int wide = b.w - GAP - number_width(it), at = place_of(it, wide - U(3));
         gfx_fill_rect(b.x, mid, wide, 1, line);
-        gfx_fill_rect(b.x + at, mid - 3, 3, 7, fill);
-        gfx_text(b.x + wide + GAP, b.y + 1, format(s, it, v), GFX_FONT_PROP, 1, ink, -1);
+        gfx_fill_rect(b.x + at, mid - U(3), U(3), U(6) + 1, fill);
+        gfx_text(b.x + wide + GAP, b.y + U(1), format(s, it, v), GFX_FONT_PROP, gui_scale, ink, -1);
         break;
     }
     default: {                                   /* a number or a choice */
         const char *t = shown(s, it);
         int wide = control_width(it);
-        arrow(b.x, mid - 4, -1, fill);
-        arrow(b.x + wide - 4, mid - 4, 1, fill);
-        gfx_text(b.x + (wide - text_width(t, 1)) / 2, b.y + 1, t, GFX_FONT_PROP, 1, ink, -1);
+        arrow(b.x, mid - U(4), -1, fill);
+        arrow(b.x + wide - U(4), mid - U(4), 1, fill);
+        gfx_text(b.x + (wide - text_width(t, gui_scale)) / 2, b.y + U(1), t, GFX_FONT_PROP, gui_scale, ink, -1);
         break;
     }
     }
@@ -494,17 +511,17 @@ static void draw_control(const GuiItem *it, GuiBox b, int ink, int line, int fil
 static void draw_field(const GuiWindow *w, const GuiItem *it, GuiBox b, int focused) {
     const GuiColors *c = &gui_colors;
     int  i = focused ? w->from : 0, length = typed_length(it), n = 0;
-    int  x = b.x + 3, end = b.x + 3 + field_room(b), start = x;
+    int  x = b.x + 1 + U(2), end = x + field_room(b), start = x;
     char part[32];
     if (focused) gfx_fill_rect(b.x + 1, b.y + 1, b.w - 2, b.h - 2, c->paper);
     else gfx_rect(b.x, b.y, b.w, b.h, c->line);
     for (int at = x; i <= length; i++) {
-        /* Between two letters there's one pixel; after the last, stay clear of it. */
-        if (focused && i == w->cursor) gfx_fill_rect(at - (i < length), b.y + 1, 1, b.h - 2, c->ink);
+        /* It fills the gap between two letters; after the last, stay clear of it. */
+        if (focused && i == w->cursor) gfx_fill_rect(i < length ? at - U(1) : at, b.y + 1, U(1), b.h - 2, c->ink);
         int wide = i < length ? char_width(it->typed[i]) : 0, over = i == length || at + wide > end;
         if (n && (over || n == (int)sizeof part - 1)) {
             part[n] = 0;
-            gfx_text(start, b.y + (b.h - 8) / 2, part, GFX_FONT_PROP, 1, c->ink, -1);
+            gfx_text(start, b.y + (b.h - U(8)) / 2, part, GFX_FONT_PROP, gui_scale, c->ink, -1);
             n = 0;
         }
         if (over) break;
@@ -524,24 +541,25 @@ static void draw_item(const GuiWindow *w, int i, GuiBox b, int focused) {
     if (it->kind == GUI_KIND_LINE) {
         gfx_fill_rect(b.x, b.y + b.h / 2, b.w, 1, c->line);
     } else if (it->kind == GUI_KIND_TEXT) {
-        int x = it->align == GUI_CENTER ? (b.w - text) / 2 : it->align == GUI_RIGHT ? b.w - text : 1;
-        if (it->text) gfx_text(b.x + most(x, 0), b.y + 1, it->text, GFX_FONT_PROP, scale_of(it), ink, -1);
+        int x = it->align == GUI_CENTER ? (b.w - text) / 2 : it->align == GUI_RIGHT ? b.w - text : U(1);
+        if (it->text) gfx_text(b.x + most(x, 0), b.y + U(1), it->text, GFX_FONT_PROP, scale_of(it), ink, -1);
     } else if (it->kind == GUI_KIND_ICON) {
-        gfx_stamp(b.x, b.y, it->picture, 0, 0, b.w, b.h, GFX_MASK, ink, 0, 0);
+        draw_icon(it, b, ink);
     } else if (it->kind == GUI_KIND_CANVAS) {
         if (it->draw) it->draw(b);
     } else if (it->kind == GUI_KIND_LIST) {
         draw_list(it, &w->state[i], b, focused);
     } else if (it->kind == GUI_KIND_BUTTON) {
-        int wide = least(b.w, it->width ? it->width : most(text + 12, 44));
-        int x = b.x + (b.w - wide) / 2, y = b.y + 1, high = b.h - 1;
-        if (focused) gfx_fill_round_rect(x, y, wide, high, 3, c->focus);
-        else gfx_round_rect(x, y, wide, high, 3, c->line);
-        gfx_text(x + (wide - text) / 2, y + (high - 7) / 2, it->text, GFX_FONT_PROP, 1, ink, -1);
+        int wide = least(b.w, it->width ? U(it->width) : most(text + U(12), U(44)));
+        int x = b.x + (b.w - wide) / 2, y = b.y + U(1), high = b.h - U(1);
+        if (focused) gfx_fill_round_rect(x, y, wide, high, U(3), c->focus);
+        else gfx_round_rect(x, y, wide, high, U(3), c->line);
+        gfx_text(x + (wide - text) / 2, y + (high - U(7)) / 2, it->text, GFX_FONT_PROP, gui_scale, ink, -1);
     } else {
-        int field = it->kind == GUI_KIND_FIELD, above = field ? 1 + (b.h - 1 - 8 * scale_of(it)) / 2 : 1;
-        if (focused) gfx_fill_rect(b.x, b.y + field, b.w, b.h - field, c->focus);
-        if (it->text) gfx_text(b.x + 1, b.y + above, it->text, GFX_FONT_PROP, scale_of(it), ink, -1);
+        int field = it->kind == GUI_KIND_FIELD, top = field ? U(1) : 0;
+        int above = field ? top + (b.h - top - 8 * scale_of(it)) / 2 : U(1);
+        if (focused) gfx_fill_rect(b.x, b.y + top, b.w, b.h - top, c->focus);
+        if (it->text) gfx_text(b.x + U(1), b.y + above, it->text, GFX_FONT_PROP, scale_of(it), ink, -1);
         if (field) draw_field(w, it, control_box(w, i, b), focused);
         else draw_control(it, control_box(w, i, b), ink, line, fill);
     }
@@ -563,12 +581,12 @@ static void paint_window(const GuiWindow *w, GuiBox area, int on_top) {
     }
     if (w->title) {
         gfx_fill_rect(b.x, b.y, b.w, TITLE_H, c->title);
-        gfx_text(b.x + 3, b.y + 2, w->title, GFX_FONT_PROP, 1, c->title_ink, -1);
+        gfx_text(b.x + U(3), b.y + U(2), w->title, GFX_FONT_PROP, gui_scale, c->title_ink, -1);
     }
     if (w->tall > v.h && v.h > 4) {
-        int size = most(v.h * v.h / w->tall, 4);
+        int size = most(v.h * v.h / w->tall, U(4));
         int at = least((v.h - size) * w->scroll / (w->tall - v.h), v.h - size);
-        gfx_fill_rect(v.x + v.w - 2, v.y + at, 2, size, c->fill);
+        gfx_fill_rect(v.x + v.w - U(2), v.y + at, U(2), size, c->fill);
     }
     for (int i = 0; i < w->count; i++) {
         GuiBox at = on_screen(w, i);
@@ -748,6 +766,17 @@ static void on_key(const InputEvent *e) {
 
 void gui_redraw(void) { mark(screen()); }
 
+void gui_resize(int scale) {
+    gui_scale = most(least(scale, GUI_MAX_SCALE), 1);
+    for (int i = 0; i < g_windows; i++) {
+        GuiWindow *w = g_stack[i];
+        lay_out(w);
+        w->scroll = 0;
+        focus_on(w, w->focus);
+    }
+    gui_redraw();
+}
+
 void gui_hide(GuiWindow *w) {
     int at = g_windows - 1;
     while (at >= 0 && w && g_stack[at] != w) at--;
@@ -773,8 +802,9 @@ int gui_open(void) {
     if (r < 0) return r;
     g_windows = g_areas = 0;
     gui_colors = gfx_screen.format == GFX_8BIT ? k_color : k_mono;
+    int wide = gfx_screen.width, high = gfx_screen.height;
+    gui_resize(gfx_screen.scale ? gfx_screen.scale : most(wide, high) >= 320 && least(wide, high) >= 200 ? 2 : 1);
     g_keys = input_open() >= 0;        /* without keys it can still show things */
-    gui_redraw();
     return 0;
 }
 

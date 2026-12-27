@@ -36,7 +36,8 @@ enum {
     GFX_MODE_COUNT
 };
 
-/* The built-in fonts: printable ASCII, 8 rows high. */
+/* The built-in fonts: printable ASCII, 8 rows high at scale 1. An even scale
+ * smooths the corners. */
 enum {
     GFX_FONT_MONO = 0,   /* 6 pixels a character: numbers and tables */
     GFX_FONT_PROP,       /* each character its own width             */
@@ -114,7 +115,8 @@ typedef struct {
     uint16_t width, height;
     uint8_t  format;                   /* GFX_1BIT or GFX_8BIT */
     uint8_t  buffers;                  /* 1 or 2 */
-    uint8_t  zero[2];
+    uint8_t  scale;                    /* for letters easy to read here; 0: not known */
+    uint8_t  zero;
 } GfxScreenInfo;
 
 /* SYS_GFX_PRESENT flags. */

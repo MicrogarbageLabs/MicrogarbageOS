@@ -362,6 +362,57 @@ HXTEST(a_glyph_is_its_drawing) {
     }
 }
 
+/* Whether pixel (x, y) of a glyph is ink. */
+static bool ink(const uint8_t *g, int x, int y) { return x >= 0 && x < 8 && y >= 0 && y < 8 && (g[y] >> (7 - x) & 1); }
+
+/* The quarter of pixel (x, y) towards (dx, dy), at twice the size: a step
+ * between two diagonal pixels is filled, and the outside of a diagonal's
+ * corner is cut. */
+static bool quarter(const uint8_t *g, int x, int y, int dx, int dy) {
+    bool here = ink(g, x, y), above = ink(g, x, y + dy), beside = ink(g, x + dx, y);
+    if (above != beside || above == ink(g, x, y - dy) || beside == ink(g, x - dx, y)) return here;
+    if (!here && above && !ink(g, x + dx, y + dy)) return true;
+    if (here && !above && (ink(g, x - dx, y + dy) || ink(g, x + dx, y - dy))) return false;
+    return here;
+}
+
+HXTEST(big_letters_are_smoothed) {
+    static Screen t;
+    int changed = 0;
+    for (int font = 0; font < GFX_FONT_COUNT; font++)
+        for (int c = 32; c < 127; c++)
+            for (int scale = 1; scale <= 4; scale++) {
+                char s[1] = { (char)c };
+                int  w, dot = scale / 2;
+                const uint8_t *g = gfx_font_glyph(font, (unsigned char)c, &w);
+                screen_init(&t, 1);
+                gfx_text(&t.s, 2, 1, s, 1, font, scale, 1, 0, false);
+                for (int y = 0; y < 8 * scale; y++)
+                    for (int x = 0; x < 8 * scale; x++) {
+                        bool plain = ink(g, x / scale, y / scale), is = gfx_get(&t.s, 2 + x, 1 + y) != 0;
+                        if (scale % 2) { HXREQUIRE(is == plain); continue; }
+                        int dx = x / dot % 2 ? 1 : -1, dy = y / dot % 2 ? 1 : -1;
+                        HXREQUIRE(is == quarter(g, x / scale, y / scale, dx, dy));
+                        changed += is != plain;
+                    }
+                HXREQUIRE(guards_ok(&t));
+            }
+    HXCHECK(changed > 1000);
+}
+
+HXTEST(square_corners_and_crossings_stay_square) {
+    static const char k_square[] = "+-_.:|[]EFHILT";
+    static Screen t;
+    for (const char *s = k_square; *s; s++) {
+        int w;
+        const uint8_t *g = gfx_font_glyph(GFX_FONT_MONO, (unsigned char)*s, &w);
+        screen_init(&t, 1);
+        gfx_text(&t.s, 0, 0, s, 1, GFX_FONT_MONO, 2, 1, 0, false);
+        for (int y = 0; y < 16; y++)
+            for (int x = 0; x < 16; x++) HXREQUIRE((gfx_get(&t.s, x, y) != 0) == ink(g, x / 2, y / 2));
+    }
+}
+
 /* ---- the list of changed rectangles ---- */
 
 HXTEST(dirty_list_never_says_too_little) {
