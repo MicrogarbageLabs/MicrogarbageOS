@@ -25,6 +25,7 @@ It needs the library: the kit has it in `lib/`, and in the repo it's
 ./dist/host/debug/display --color --size=320x240 --scale=3
 ./dist/host/debug/display --color --size=320x240 --scale=3 --bus=10000 --changed
 ./dist/host/debug/display dist/keys/debug/keys.elf
+./dist/host/debug/display dist/menu/debug/menu.elf
 ./dist/host/debug/display dist/panel/debug/panel.elf
 ./dist/host/debug/display --size=240x128 dist/panel/debug/panel.elf
 ./dist/host/debug/display --dump=frame --frames=10
@@ -60,8 +61,14 @@ Any other `--size` works, from about 128x64. See `docs/terminal.md`.
 | `--frames=N`, `--seconds=N` | stops after that many |
 | `--shot=FILE` | saves the window's picture at the end |
 
-Give it another guest's `.elf` to run that instead of the demo: `keys.elf`
-is a notepad to type on, `panel.elf` an instrument's front panel.
+Give it another guest's `.elf` to run that instead of the demo: `menu.elf`
+is a device's settings menu, `keys.elf` a notepad to type on, `panel.elf` an
+instrument's front panel.
+
+**In the menu**, up and down pick a page and Enter opens it. On a page, Tab or
+up and down move, left and right change a value, and in a text field you just
+type. Escape goes back. After Quit the last picture stays up
+until you close the window.
 
 ## What this demonstrates
 
@@ -73,10 +80,10 @@ is a notepad to type on, `panel.elf` an instrument's front panel.
   different goes to the panel. `--changed` shows it, and with `--bus` you
   see what it's worth: 320x240 in colour at 10 MHz runs at about 8 frames
   a second with `--buffers=1`, and 27 with two.
-- **A graphical interface** (`panel.c`, with hxuui and
+- **A graphical interface** (`menu.c` and `panel.c`, with hxuui and
   `../common/guest/hxuu_guest.h`): buttons, sliders, lists, text fields and
-  windows, declared as a list of items that show the program's variables. It is made for 1-bit screens and
-  lays itself out for any size, with letters twice as big from 320x200 up
+  windows, declared as a list of items that show the program's variables. It
+  is made for 1-bit screens and lays itself out for any size, with letters twice as big from 320x200 up
   (`--letters=N` says what the screen needs); `--color` gives the same
   shapes in colour.
 - **A USB keyboard** (`keys.c`, with `../common/guest/input.h`). The
