@@ -5,7 +5,7 @@
  *
  *  Build them first, in release: (cd ../../examples/05_shell &&
  *  hxide build release -t shell) and (cd host_files_src && hxide build
- *  release --all-targets). The compiler doesn't track .incbin files, so
+ *  release --all-targets), and 09_display's menu and panel. The compiler doesn't track .incbin files, so
  *  touch this file after rebuilding them.
  *  Public domain (CC0). No warranty.
  * ============================================================ */
@@ -22,6 +22,7 @@
 
 #define SHELL "../../examples/05_shell/dist/shell/release/"
 #define APPS  "../../examples/05_shell/host_files_src/dist/"
+#define DISPLAY "../../examples/09_display/dist/"
 
 GUEST(guest_shell,    SHELL "shell.elf");
 GUEST(guest_car,      APPS "car/release/car.elf");
@@ -40,9 +41,14 @@ GUEST(guest_linpack,  APPS "linpack/release/linpack.elf");
 GUEST(guest_linpacks, APPS "linpacks/release/linpacks.elf");
 GUEST(guest_whetstone, APPS "whetstone/release/whetstone.elf");
 
+GUEST(guest_menu_elf,  DISPLAY "menu/release/menu.elf");
+GUEST(guest_panel_elf, DISPLAY "panel/release/panel.elf");
+
 #define ENTRY(name, sym) { name, sym, sym##_end }
 
 const Guest guest_os_shell = ENTRY("shell", guest_shell);
+const Guest guest_menu     = ENTRY("menu.elf", guest_menu_elf);
+const Guest guest_panel    = ENTRY("panel.elf", guest_panel_elf);
 
 /* audiotest and musicplayer aren't here: the board has no sound yet. */
 const Guest guest_apps[] = {

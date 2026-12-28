@@ -14,6 +14,7 @@ typedef struct {
 } Guest;
 
 extern const Guest    guest_os_shell;
+extern const Guest    guest_menu, guest_panel;    /* for lcdbench.c, which has a display for them */
 extern const Guest    guest_apps[];
 extern const unsigned guest_app_count;
 

@@ -12,6 +12,8 @@
 #ifndef BOARD_VMHOST_H
 #define BOARD_VMHOST_H
 
+#include "vm/vm_system.h"
+
 #include <stdbool.h>
 
 /* The VM system and its services. NULL, or why it couldn't. */
@@ -30,6 +32,9 @@ bool vmhost_poll(void);
 
 /* Whether any VM is loaded and not yet halted. */
 bool vmhost_busy(void);
+
+/* The VM system, for lcdbench.c; NULL if it isn't running. */
+VmSystem *vmhost_system(void);
 
 /* Prints the memory: the regions, the VM system's slabs and the disks. */
 void vmhost_print_memory(void);

@@ -207,6 +207,7 @@ bool vmhost_poll(void) {
 }
 
 bool vmhost_busy(void) { return g_busy; }
+VmSystem *vmhost_system(void) { return g_ready ? &g_sys : NULL; }
 
 /* ---- Memory --------------------------------------------------------- */
 

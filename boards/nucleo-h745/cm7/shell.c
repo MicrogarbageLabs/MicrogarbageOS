@@ -7,6 +7,7 @@
 #include "shell.h"
 #include "board.h"
 #include "h745.h"
+#include "lcdbench.h"
 #include "usb_cdc.h"
 #include "vmhost.h"
 #include "vm/host_platform.h"
@@ -100,17 +101,18 @@ static void cmd_bench(int argc, char **argv) {
         { "linpack",   bench_linpack_main },
         { "linpacks",  bench_linpacks_main },
         { "whetstone", bench_whetstone_main },
+        { "lcd",       lcdbench_main },
     };
     const size_t n = sizeof k / sizeof k[0];
     bool all = argc == 2 && !strcmp(argv[1], "all"), any = false;
     for (size_t i = 0; i < n; i++) {
         if (!all && (argc != 2 || strcmp(argv[1], k[i].name))) continue;
-        printf("%s natively on the Cortex-M7 at %u MHz (-O2), no VM:\n", k[i].name,
-               (unsigned)(board_clock()->sys_hz / 1000000u));
+        printf("%s natively on the Cortex-M7 at %u MHz (-O2)%s:\n", k[i].name,
+               (unsigned)(board_clock()->sys_hz / 1000000u), k[i].run == lcdbench_main ? "" : ", no VM");
         k[i].run();
         any = true;
     }
-    if (!any) printf("usage: bench coremark|linpack|linpacks|whetstone|all\n");
+    if (!any) printf("usage: bench coremark|linpack|linpacks|whetstone|lcd|all\n");
 }
 
 static void cmd_mem(int argc, char **argv) {
@@ -125,8 +127,8 @@ static const Command k_commands[] = {
     { "usb",   "",                        "the USB serial link",             cmd_usb },
     { "vm",    "NAME",                    "run a built-in guest in a VM",    cmd_vm },
     { "mem",   "",                        "the memory, and the VMs' share",  cmd_mem },
-    { "bench", "coremark|linpack|linpacks|whetstone|all",
-                                          "a benchmark natively, to compare with the VM's", cmd_bench },
+    { "bench", "coremark|linpack|linpacks|whetstone|lcd|all",
+                                          "a benchmark natively, to compare with the VM's; lcd: a small screen's interface", cmd_bench },
     { "reset", "",                        "restart the chip",                cmd_reset },
 };
 

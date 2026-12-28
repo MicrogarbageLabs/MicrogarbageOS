@@ -82,10 +82,42 @@ as on Linux and Windows.
 | Whetstone | 62.6 MWIPS (11.3 interpreted) | 353 MWIPS (6x) | 210 MWIPS |
 | fputest | hash cc41f685, the same | (RISC-V only) | cc41f685 |
 
+**A small LCD's interface, with no LCD:** `bench lcd` (`cm7/lcdbench.c`)
+draws on a display whose panel is the real ST7789 driver on a bus that is
+done at once, and times each step with the cycle counter: drawing, finding
+what changed (comparing the two buffers), copying that to the other
+buffer, and making the pixels the panel wants. Updates of a set size, in
+microseconds:
+
+| | 128x64, 1-bit | 320x240, 1-bit | 320x240, 8-bit |
+|---|---|---|---|
+| One letter | 9 | 22 | 23 |
+| A line of text | 72 | 328 | 328 |
+| The whole screen, full of text | 480 | 4475 (draw 2679, find 168, copy 12, panel 1615) | 4631 (3264, 248, 120, 999) |
+| All drawn again, nothing different | 509 | 3154 | 4004 |
+
+And examples/09_display's menu.elf and panel.elf in a VM, with keys typed
+at a set pace: the share of the M7's time in that native code, and in the
+VM (the program, hxuui, and its system calls):
+
+| | 128x64, 1-bit: native + VM | 320x240, 1-bit | 320x240, 8-bit |
+|---|---|---|---|
+| Left alone | 0 + 0.29% | 0 + 0.30% | 0 + 0.30% |
+| Arrows in a list, 10 a second | 0.10 + 0.42% | 0.90 + 0.42% | 1.08 + 0.42% |
+| Opening and closing pages, 4 a second | 0.05 + 0.86% | 0.54 + 0.87% | 0.59 + 0.87% |
+| Typing, 10 a second | 0.06 + 0.60% | 0.18 + 0.61% | 0.22 + 0.61% |
+| A moving trace, 24 or 25 frames a second | 0.39 + 1.13% | 4.05 + 2.34% | 4.14 + 2.35% |
+
+A real panel adds its driver's interrupts and cache cleaning, not measured
+here, and the time on the wire, which DMA would spend: a whole 320x240
+screen is 153,600 bytes at 16 bits a pixel, 25 ms at 50 MHz. The 128x64
+panel here takes the picture's bytes as they are; one that wants them
+in columns (an SSD1306) needs them turned first.
+
 **Native:** the board's command line runs the same benchmarks compiled
 for the M7 itself, at -O2: `bench coremark`, `bench linpack`, `bench
-linpacks`, `bench whetstone` or `bench all` (`exit` the OS shell first,
-or use the ST-LINK's serial port or RTT). They're built from the same
+linpacks`, `bench whetstone` or `bench all`, which runs `bench lcd` too
+(`exit` the OS shell first, or use the ST-LINK's serial port or RTT). They're built from the same
 sources as the VM's programs (`bench/nbench.hxproj`), Whetstone with the
 same math library, and print the same hashes: the M7's FPU and the VM's
 floating point agree to the bit. fputest has no native build: it's
@@ -236,8 +268,8 @@ cache is in DTCM anyway (`.dtcmbss`), out of the data cache's way.
   or if any step's ready bit never comes.
 - **Memory:** code in flash bank 1, data and the stack in DTCM, and the
   interpreter's 52 KB block cache. In AXI
-  SRAM, the library's bss and the VMs' slabs (176 KB), together 281 KB,
-  then the heap. D2's SRAM (288 KB) holds the two RAM disks
+  SRAM, the library's bss, the VMs' slabs (176 KB) and `bench lcd`'s two
+  screen buffers (150 KB), together 434 KB, then the heap. D2's SRAM (288 KB) holds the two RAM disks
   (`cm7/h745_cm7.ld`); its clocks are off after reset.
 - **The platform layer:** SysTick counts milliseconds, at the core's clock, for
   `host_platform_monotonic_ms`, and `host_platform_sleep_ms` sleeps with
@@ -273,6 +305,7 @@ hxide build release -t cm7                                   # in the top folder
 (cd examples/05_shell && hxide build release -t shell)
 examples/common/get-hxuui.sh                                 # once
 (cd examples/05_shell/host_files_src && hxide build release --all-targets)
+(cd examples/09_display && hxide build release -t menu && hxide build release -t panel)   # for bench lcd
 (cd boards/nucleo-h745/bench && hxide build release --all-targets)   # the native benchmarks
 ```
 
@@ -349,6 +382,6 @@ nc localhost 9090            # in another terminal
 ```
 nucleo-h745.hxproj   the hxide project: a target per core (cm7 so far)
 common/              for both cores: the registers (h745.h), RTT
-cm7/                 the M7's program: startup, clocks, board, USB serial, shell, the VMs and their console, newlib's syscalls, main, linker script
+cm7/                 the M7's program: startup, clocks, board, USB serial, shell, the VMs and their console, the LCD benchmark, newlib's syscalls, main, linker script
 bench/               the OS shell's benchmarks built natively for the M7, for the bench command (a library each, at -O2)
 ```
