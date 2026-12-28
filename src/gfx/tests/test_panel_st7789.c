@@ -220,6 +220,36 @@ HXTEST(ink_and_paper) {
     HXCHECK_EQ_INT(0x07E0, seen(3, 0, 0));
 }
 
+/* Every byte, in rectangles that start and stop anywhere in one. In colours
+ * whose bytes and pixels can't change places unseen. */
+HXTEST(one_bit_from_any_pixel_to_any) {
+    static const uint32_t k_work[] = { 8, 24, sizeof g_work };
+    for (unsigned w = 0; w < 3; w++) {
+        start(0, GFX_1BIT, k_work[w], false, true);
+        st7789_ink(&g_panel, 0x123456, 0xC8E070);
+        const uint16_t ink = rgb565(0x123456), paper = rgb565(0xC8E070);
+        display_present(&g_d, 0);
+        for (int x0 = 0; x0 < 16; x0++)
+            for (int n = 1; n <= 40; n++) {
+                GfxSurface *s = display_draw(&g_d);
+                HXREQUIRE(s != NULL);
+                for (int y = 0; y < 256; y++)            /* behind its back: not marked changed */
+                    for (uint32_t i = 0; i < s->stride; i++)
+                        s->pixels[(uint32_t)y * s->stride + i] = (uint8_t)((uint32_t)y * (2 * i + 1) + (unsigned)n);
+                memset(P.memory, 0x5A, sizeof P.memory);
+                gfx_dirty_add(s->dirty, (GfxRect){ (int16_t)x0, 0, (int16_t)(x0 + n), 256 });
+                HXREQUIRE_EQ_INT(DISPLAY_OK, display_present(&g_d, 0));
+                HXREQUIRE_EQ_STR("", P.wrong ? P.wrong : "");
+                for (int y = 0; y < 257; y++)
+                    for (int x = 0; x < 60; x++) {
+                        uint16_t want = y > 255 || x < x0 || x >= x0 + n ? 0x5A5A
+                                      : gfx_get(s, x, y) ? ink : paper;
+                        HXREQUIRE_EQ_INT(want, seen(x, y, 0));
+                    }
+            }
+    }
+}
+
 /* Random drawing, every way up, in both formats, with one buffer or two, on a
  * bus that's done at once or later, with room to work in from next to none. */
 static uint32_t g_seed;

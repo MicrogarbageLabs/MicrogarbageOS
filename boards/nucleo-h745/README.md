@@ -91,9 +91,9 @@ microseconds:
 
 | | 128x64, 1-bit | 320x240, 1-bit | 320x240, 8-bit |
 |---|---|---|---|
-| One letter | 9 | 22 | 23 |
-| A line of text | 72 | 328 | 328 |
-| The whole screen, full of text | 480 | 4475 (draw 2679, find 168, copy 12, panel 1615) | 4631 (3264, 248, 120, 999) |
+| One letter | 9 | 19 | 23 |
+| A line of text | 72 | 251 | 328 |
+| The whole screen, full of text | 480 | 3434 (draw 2679, find 168, copy 12, panel 574) | 4631 (3264, 248, 120, 999) |
 | All drawn again, nothing different | 509 | 3154 | 4004 |
 
 And examples/09_display's menu.elf and panel.elf in a VM, with keys typed
@@ -103,10 +103,13 @@ VM (the program, hxuui, and its system calls):
 | | 128x64, 1-bit: native + VM | 320x240, 1-bit | 320x240, 8-bit |
 |---|---|---|---|
 | Left alone | 0 + 0.29% | 0 + 0.30% | 0 + 0.30% |
-| Arrows in a list, 10 a second | 0.10 + 0.42% | 0.90 + 0.42% | 1.08 + 0.42% |
-| Opening and closing pages, 4 a second | 0.05 + 0.86% | 0.54 + 0.87% | 0.59 + 0.87% |
-| Typing, 10 a second | 0.06 + 0.60% | 0.18 + 0.61% | 0.22 + 0.61% |
-| A moving trace, 24 or 25 frames a second | 0.39 + 1.13% | 4.05 + 2.34% | 4.14 + 2.35% |
+| Arrows in a list, 10 a second | 0.10 + 0.42% | 0.71 + 0.43% | 1.08 + 0.42% |
+| Opening and closing pages, 4 a second | 0.05 + 0.86% | 0.39 + 0.88% | 0.59 + 0.87% |
+| Typing, 10 a second | 0.06 + 0.60% | 0.17 + 0.62% | 0.22 + 0.61% |
+| A moving trace, 24 or 25 frames a second | 0.39 + 1.13% | 3.50 + 2.35% | 4.14 + 2.35% |
+
+The 1-bit panel's pixels are made four at a time, from a table; one at a
+time, a whole screen of them took 1615 microseconds.
 
 A real panel adds its driver's interrupts and cache cleaning, not measured
 here, and the time on the wire, which DMA would spend: a whole 320x240

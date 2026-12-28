@@ -55,7 +55,8 @@ typedef struct {
     void            *ctx;
     uint16_t         width, height;   /* as turned */
     uint8_t          format, turns;
-    uint16_t         rgb[256];        /* as the wire wants them */
+    uint16_t         rgb[256];        /* as the wire wants them; 1-bit: the four
+                                       * pixels for each value of four bits */
 
     uint8_t         *piece[2];        /* each piece_bytes long */
     uint32_t         piece_bytes;

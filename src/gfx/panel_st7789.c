@@ -75,8 +75,8 @@ void st7789_info(const St7789 *p, DisplayInfo *info) {
 
 void st7789_ink(St7789 *p, uint32_t ink, uint32_t paper) {
     if (p->format != GFX_1BIT) return;
-    p->rgb[0] = wire(paper);
-    p->rgb[1] = wire(ink);
+    for (unsigned i = 0; i < 64; i++)                    /* four pixels for each four bits */
+        p->rgb[i] = wire(i / 4u >> (3u - i % 4u) & 1u ? ink : paper);
 }
 
 static void palette(void *ctx, const uint32_t *rgb) {
@@ -96,6 +96,22 @@ static void window(St7789 *p) {
     command(p, PIXELS, NULL, 0);
 }
 
+/* The pixels x to stop of a 1-bit row, as the wire wants them: four at a
+ * time, but for the odd ones at the ends. Returns where the next go. */
+static uint8_t *make_bits(const St7789 *p, uint8_t *to, const uint8_t *row, int x, int stop) {
+    const uint16_t *four = p->rgb;
+    for (; x < stop && (x & 7); x++, to += 2)
+        memcpy(to, &four[(row[x >> 3] >> (7 - (x & 7)) & 1) * 60], 2);
+    for (row += x >> 3; stop - x >= 8; x += 8, to += 16) {
+        unsigned b = *row++;
+        memcpy(to, &four[(b >> 4) * 4u], 8);
+        memcpy(to + 8, &four[(b & 15u) * 4u], 8);
+    }
+    for (; x < stop; x++, to += 2)
+        memcpy(to, &four[(*row >> (7 - (x & 7)) & 1) * 60], 2);
+    return to;
+}
+
 /* As much of the rectangle as goes into piece[next]. */
 static void make_ready(St7789 *p) {
     uint8_t *to = p->piece[p->next], *end = to + p->piece_bytes;
@@ -107,7 +123,7 @@ static void make_ready(St7789 *p) {
         if (p->format == GFX_8BIT)
             for (; x < stop; x++, to += 2) memcpy(to, &p->rgb[row[x]], 2);
         else
-            for (; x < stop; x++, to += 2) memcpy(to, &p->rgb[row[x >> 3] >> (7 - (x & 7)) & 1], 2);
+            to = make_bits(p, to, row, x, stop);
         p->x = stop;
         if (stop == p->r.x1) { p->x = p->r.x0; p->y++; }
     }
