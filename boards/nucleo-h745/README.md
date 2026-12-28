@@ -91,10 +91,10 @@ microseconds:
 
 | | 128x64, 1-bit | 320x240, 1-bit | 320x240, 8-bit |
 |---|---|---|---|
-| One letter | 9 | 19 | 23 |
-| A line of text | 72 | 251 | 328 |
-| The whole screen, full of text | 480 | 3434 (draw 2679, find 168, copy 12, panel 574) | 4631 (3264, 248, 120, 999) |
-| All drawn again, nothing different | 509 | 3154 | 4004 |
+| One letter | 7 | 14 | 23 |
+| A line of text | 24 | 111 | 310 |
+| The whole screen, full of text | 149 | 1487 (draw 732, find 168, copy 12, panel 574) | 4379 (3012, 248, 121, 999) |
+| All drawn again, nothing different | 176 | 1208 | 3749 |
 
 And examples/09_display's menu.elf and panel.elf in a VM, with keys typed
 at a set pace: the share of the M7's time in that native code, and in the
@@ -103,13 +103,17 @@ VM (the program, hxuui, and its system calls):
 | | 128x64, 1-bit: native + VM | 320x240, 1-bit | 320x240, 8-bit |
 |---|---|---|---|
 | Left alone | 0 + 0.29% | 0 + 0.30% | 0 + 0.30% |
-| Arrows in a list, 10 a second | 0.10 + 0.42% | 0.71 + 0.43% | 1.08 + 0.42% |
-| Opening and closing pages, 4 a second | 0.05 + 0.86% | 0.39 + 0.88% | 0.59 + 0.87% |
-| Typing, 10 a second | 0.06 + 0.60% | 0.17 + 0.62% | 0.22 + 0.61% |
-| A moving trace, 24 or 25 frames a second | 0.39 + 1.13% | 3.50 + 2.35% | 4.14 + 2.35% |
+| Arrows in a list, 10 a second | 0.06 + 0.42% | 0.59 + 0.43% | 1.06 + 0.43% |
+| Opening and closing pages, 4 a second | 0.03 + 0.86% | 0.34 + 0.87% | 0.58 + 0.87% |
+| Typing, 10 a second | 0.04 + 0.61% | 0.11 + 0.61% | 0.22 + 0.61% |
+| A moving trace, 24 or 25 frames a second | 0.41 + 1.14% | 3.70 + 2.34% | 4.32 + 2.35% |
 
 The 1-bit panel's pixels are made four at a time, from a table; one at a
-time, a whole screen of them took 1615 microseconds.
+time, a whole screen of them took 1615 microseconds. Its letters are
+written a row at a time, 16 pixels together, where a box for each run of
+ink took 2679. The trace, mostly lines, moves by a tenth either way with
+where the linker puts things: the same code 676 bytes further on is that
+much slower.
 
 A real panel adds its driver's interrupts and cache cleaning, not measured
 here, and the time on the wire, which DMA would spend: a whole 320x240
@@ -313,7 +317,8 @@ examples/common/get-hxuui.sh                                 # once
 ```
 
 The compiler doesn't notice when a guest ELF changes: touch
-`cm7/guests.c` after rebuilding them.
+`cm7/guests.c` after rebuilding them. Nor does hxide link again when only
+the library changed: delete `dist/cm7/release/blink-cm7.elf` first.
 
 hxide's release has the clang and the Cortex-M newlib it needs.
 

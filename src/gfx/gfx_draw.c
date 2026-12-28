@@ -375,36 +375,66 @@ void gfx_poly(GfxSurface *s, const GfxPoint *p, unsigned count, int kind, uint8_
 
 /* ---- text ---- */
 
-/* Each bit twice. */
-static unsigned doubled(unsigned v) {
-    v = (v | v << 4) & 0x0F0Fu;
-    v = (v | v << 2) & 0x3333u;
-    v = (v | v << 1) & 0x5555u;
-    return v | v << 1;
-}
+/* A glyph's eight rows are worked on together, a byte each, the top one
+ * lowest: a row's neighbours are a shift by 8 away, a pixel's by 1. */
+#define EACH_ROW 0x0101010101010101u
 
-/* One quarter of every pixel of a glyph's row p, for the glyph at twice the
- * size: the quarter towards row v and towards the pixels beside. `v2` is the
- * row the other way; `out` holds a row's neighbours on the quarter's side, and
+/* One quarter of every pixel of a glyph p, for the glyph at twice the size:
+ * the quarter towards the rows v and towards the pixels beside. `v2` is the
+ * rows the other way; `out` holds a row's neighbours on the quarter's side, and
  * `in` those on the other. A staircase gets its steps filled and its corners
  * cut, and comes out as a slope; square corners and crossings stay. */
-#define QUARTER(p, v, v2, out, in)                                               \
-    turn = ~((v) ^ out(p)) & ((v) ^ (v2)) & (out(p) ^ in(p));                    \
-    quarter = ((p) & ~(turn & ~(v) & (in(v) | out(v2)))) | (~(p) & turn & (v) & ~out(v))
-#define ON_LEFT(row)  ((row) >> 1)
-#define ON_RIGHT(row) ((row) << 1 & 0xFFu)
+#define QUARTER(quarter, p, v, v2, out, in)                                      \
+    do {                                                                         \
+        uint64_t turn = ~((v) ^ out(p)) & ((v) ^ (v2)) & (out(p) ^ in(p));       \
+        quarter = ((p) & ~(turn & ~(v) & (in(v) | out(v2)))) |                   \
+                  (~(p) & turn & (v) & ~out(v));                                 \
+    } while (0)
+#define ON_LEFT(rows)  ((rows) >> 1 & 0x7Fu * EACH_ROW)
+#define ON_RIGHT(rows) ((rows) << 1 & 0xFEu * EACH_ROW)
+
+/* The bits of l and r in turn, l's first. */
+static uint16_t alternate(unsigned l, unsigned r) {
+    uint32_t v = l << 16 | r;                              /* both at once */
+    v = (v | v << 4) & 0x0F0F0F0Fu;
+    v = (v | v << 2) & 0x33333333u;
+    v = (v | v << 1) & 0x55555555u;
+    return (uint16_t)(v >> 15 | v);
+}
 
 static void smooth(const uint8_t g[GFX_FONT_HEIGHT], uint16_t rows[2 * GFX_FONT_HEIGHT]) {
-    for (int r = 0; r < GFX_FONT_HEIGHT; r++) {
-        unsigned p = g[r], up = r ? g[r - 1] : 0u, down = r + 1 < GFX_FONT_HEIGHT ? g[r + 1] : 0u;
-        for (int half = 0; half < 2; half++) {
-            unsigned v = half ? down : up, v2 = half ? up : down, turn, quarter, row;
-            QUARTER(p, v, v2, ON_LEFT, ON_RIGHT);
-            row = doubled(quarter & 0xFFu) & 0xAAAAu;
-            QUARTER(p, v, v2, ON_RIGHT, ON_LEFT);
-            rows[2 * r + half] = (uint16_t)(row | (doubled(quarter & 0xFFu) & 0x5555u));
-        }
+    uint64_t p = 0;
+    for (int r = 0; r < GFX_FONT_HEIGHT; r++) p |= (uint64_t)g[r] << (8 * r);
+    for (int half = 0; half < 2; half++) {
+        uint64_t v = half ? p >> 8 : p << 8, v2 = half ? p << 8 : p >> 8, left, right;
+        QUARTER(left, p, v, v2, ON_LEFT, ON_RIGHT);
+        QUARTER(right, p, v, v2, ON_RIGHT, ON_LEFT);
+        for (int r = 0; r < GFX_FONT_HEIGHT; r++, left >>= 8, right >>= 8)
+            rows[2 * r + half] = alternate((unsigned)left & 0xFFu, (unsigned)right & 0xFFu);
     }
+}
+
+/* A glyph on a 1-bit surface, a pixel a bit: rows of up to 16, the leftmost in
+ * the high bit. A row covers three bytes at most. */
+static void letter_1bit(GfxSurface *s, int x, int y, const uint16_t *bits, int rows, uint8_t color) {
+    unsigned show = 0xFFFFu, sh = (unsigned)x & 7u;        /* the columns in the clip rectangle */
+    if (s->clip.x0 > x) show &= 0xFFFFu >> (s->clip.x0 - x);
+    if (s->clip.x1 < x + 16) show &= 0xFFFFu << (x + 16 - s->clip.x1);
+    int r = max_i(0, s->clip.y0 - y), last = min_i(rows, s->clip.y1 - y);
+    if (r >= last) return;
+    uint8_t *d = row_at(s, y + r);
+    int      b = (x - (int)sh) / 8;                        /* before the row, if x is: nothing shows there */
+    uint8_t  ink = color ? 0xFF : 0;
+    for (; r < last; r++, d += s->stride) {
+        uint32_t v = (uint32_t)(bits[r] & show) << 8 >> sh;
+        uint8_t  m = (uint8_t)(v >> 16);
+        if (m) d[b] = (uint8_t)((d[b] & ~m) | (ink & m));
+        m = (uint8_t)(v >> 8);
+        if (m) d[b + 1] = (uint8_t)((d[b + 1] & ~m) | (ink & m));
+        m = (uint8_t)v;
+        if (m) d[b + 2] = (uint8_t)((d[b + 2] & ~m) | (ink & m));
+    }
+    s->cost += (uint32_t)rows;
 }
 
 int gfx_text(GfxSurface *s, int x, int y, const char *text, unsigned count,
@@ -427,8 +457,14 @@ int gfx_text(GfxSurface *s, int x, int y, const char *text, unsigned count,
         if (x < s->clip.x1 && x + w * scale > s->clip.x0) {
             uint16_t big[2 * GFX_FONT_HEIGHT];
             if (fine) smooth(g, big);
+            else for (int r = 0; r < rows; r++) big[r] = (uint16_t)(g[r] << 8);
+            if (dot == 1 && s->format == GFX_1BIT) {
+                letter_1bit(s, x, y, big, rows, fg);
+                x += w * scale;
+                continue;
+            }
             for (int r = 0; r < rows; r++) {
-                unsigned bits = fine ? big[r] : (unsigned)g[r] << 8;
+                unsigned bits = big[r];
                 for (int c = 0; bits & 0xFFFF; ) {    /* each run of ink */
                     int from;
                     while (!(bits & 0x8000)) { bits <<= 1; c++; }
