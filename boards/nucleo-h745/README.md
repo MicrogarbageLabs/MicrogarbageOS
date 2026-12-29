@@ -133,7 +133,7 @@ VM (the program, hxuui, and its system calls):
 | Arrows in a list, 10 a second | 0.06 + 0.39% | 0.59 + 0.39% | 0.94 + 0.39% | 0.98 + 0.39% |
 | Opening and closing pages, 4 a second | 0.03 + 0.69% | 0.34 + 0.70% | 0.53 + 0.70% | 0.62 + 0.70% |
 | Typing, 10 a second | 0.04 + 0.52% | 0.11 + 0.52% | 0.16 + 0.53% | 0.18 + 0.53% |
-| A moving trace, 60 frames a second | 0.83 + 1.81% | 8.06 + 4.16% | 9.58 + 4.18% | 10.43 + 4.18% |
+| A moving trace, 60 frames a second | 0.57 + 1.80% | 5.91 + 4.00% | 7.40 + 4.02% | 7.53 + 4.02% |
 
 The 1-bit panel's pixels are made four at a time, from a table; one at a
 time, a whole screen of them took 1615 microseconds. Its letters are
@@ -143,9 +143,9 @@ table; as boxes they took 3012. Making a grey letter takes
 about 100 microseconds, so they are kept (`GfxGlyphs`, 8 KB here, some 40
 of them); made each time, a screen of them took 39,441. The one letter's 57
 is a mean, with new ones in it.
-The trace, mostly lines, moves by a tenth either way with
-where the linker puts things: the same code 676 bytes further on is that
-much slower.
+The trace goes one pixel across at a time, and `gfx_poly` has
+a short way for that; as separate lines, drawing it took more than twice as
+long. That code moved by a tenth either way with where the linker put things.
 
 A real panel adds its driver's interrupts and cache cleaning, not measured
 here, and the time on the wire, which DMA would spend: a whole 320x240

@@ -281,6 +281,92 @@ void gfx_line(GfxSurface *s, int x0, int y0, int x1, int y1, uint8_t color) {
     }
 }
 
+/* A graph is a polyline that goes one pixel across at a time. Its lines are
+ * short and many, so what gfx_line works out for each would take longer than
+ * its pixels: these draw the same ones without. */
+
+/* From y down to y1, that one too. All of it is inside the clip rectangle. */
+static void down(GfxSurface *s, int x, int y, int y1, uint8_t color) {
+    uint8_t *p = row_at(s, y);
+    if (s->format == GFX_8BIT) {
+        for (p += x; y <= y1; y++, p += s->stride) *p = color;
+        return;
+    }
+    uint8_t m = (uint8_t)(0x80 >> (x & 7));
+    p += x >> 3;
+    if (color) for (; y <= y1; y++, p += s->stride) *p |= m;
+    else       for (; y <= y1; y++, p += s->stride) *p &= (uint8_t)~m;
+}
+
+/* A line between columns side by side, inside the clip rectangle. */
+static void line_across_one(GfxSurface *s, int x0, int y0, int x1, int y1, uint8_t color) {
+    if (y0 > y1) {
+        /* From the top. In black and white the middle one of an odd number of
+         * rows is the far end's, so it matters which end was the first. */
+        if (!s->grey && !((y0 - y1) & 1)) {
+            int half = (y0 - y1) / 2;
+            down(s, x1, y1, y1 + half, color);
+            down(s, x0, y1 + half + 1, y0, color);
+            s->cost += (uint32_t)(y0 - y1) + 1u;
+            return;
+        }
+        int t = x0; x0 = x1; x1 = t;
+        t = y0; y0 = y1; y1 = t;
+    }
+    unsigned n = (unsigned)(y1 - y0);
+    if (!s->grey) {
+        int first = n ? (int)(n + 1u) / 2 : 1;             /* rows in the first column */
+        down(s, x0, y0, y0 + first - 1, color);
+        down(s, x1, n ? y0 + first : y0, y1, color);
+        s->cost += n + 1u;
+        return;
+    }
+    uint8_t *p = row_at(s, y0);
+    p[x0] = color;
+    if (n > 1) {
+        uint32_t step = (0u - n) / n + 1u, at = 0;         /* across, in 2^-32 pixels */
+        for (unsigned i = 1; i < n; i++) {
+            at += step;
+            p += s->stride;
+            unsigned part = (at >> 24) + (at >> 23 & 1u);  /* in 256ths, rounded */
+            if (part < 256u) p[x0] = mix(p[x0], color, part ? 256u - part : 255u);
+            if (part) p[x1] = mix(p[x1], color, part > 255u ? 255u : part);
+        }
+    }
+    row_at(s, y1)[x1] = color;
+    s->cost += 2u * n + 2u;
+}
+
+/* How much of a graph is marked as one: until this many pixels of the
+ * rectangle round it aren't its own. */
+#define GRAPH_SLACK 128
+
+/* The lines from each point to the next. */
+static void outline(GfxSurface *s, const GfxPoint *p, unsigned count, uint8_t color) {
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0, own = 0;           /* drawn and not marked */
+    for (unsigned i = 0; i + 1 < count; i++) {
+        GfxPoint a = p[i], b = p[i + 1];
+        if (abs_i(b.x - a.x) != 1 || !in_clip(s, a.x, a.y) || !in_clip(s, b.x, b.y)) {
+            gfx_line(s, a.x, a.y, b.x, b.y, color);
+            continue;
+        }
+        line_across_one(s, a.x, a.y, b.x, b.y, color);
+        int ax = min_i(a.x, b.x), bx = max_i(a.x, b.x) + 1;
+        int ay = min_i(a.y, b.y), by = max_i(a.y, b.y) + 1;
+        int more = own + by - ay;
+        if (own) {
+            int jx0 = min_i(x0, ax), jy0 = min_i(y0, ay), jx1 = max_i(x1, bx), jy1 = max_i(y1, by);
+            if ((jx1 - jx0) * (jy1 - jy0) - more <= GRAPH_SLACK) {
+                x0 = jx0; y0 = jy0; x1 = jx1; y1 = jy1; own = more;
+                continue;
+            }
+            mark(s, x0, y0, x1, y1);
+        }
+        x0 = ax; y0 = ay; x1 = bx; y1 = by; own = by - ay;
+    }
+    if (own) mark(s, x0, y0, x1, y1);
+}
+
 /* ---- round corners and ellipses ---- */
 
 /* The same on a grey surface: each pixel gets the part of it that's inside.
@@ -485,8 +571,7 @@ void gfx_poly(GfxSurface *s, const GfxPoint *p, unsigned count, int kind, uint8_
     if (!count) return;
     if (count == 1) { gfx_pixel(s, p[0].x, p[0].y, color); return; }
     if (kind == GFX_POLY_FILLED && count > 2) poly_inside(s, p, count, color);
-    for (unsigned i = 0; i + 1 < count; i++)
-        gfx_line(s, p[i].x, p[i].y, p[i + 1].x, p[i + 1].y, color);
+    outline(s, p, count, color);
     if (kind != GFX_POLY_OPEN && count > 2)
         gfx_line(s, p[count - 1].x, p[count - 1].y, p[0].x, p[0].y, color);
 }

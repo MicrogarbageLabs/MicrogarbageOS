@@ -96,6 +96,11 @@ there is one fast loop to tune.
 **Vectors** are lists of points: the guest's `gfx_place` turns, scales and
 moves one, and it's drawn as a polyline or a filled polygon.
 
+**A graph** is quickest as polylines (up to 64 points each) that go one pixel
+across at a time: `gfx_poly` has a short way for those, with the same pixels
+as separate lines. On the Nucleo it draws `panel.c`'s trace in less than half
+the time.
+
 No 2D accelerator (the STM32's DMA2D) is used for now.
 
 Coordinates are signed 16-bit from the top left. Drawing outside the clip

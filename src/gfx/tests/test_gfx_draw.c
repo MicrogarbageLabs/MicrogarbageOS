@@ -245,6 +245,54 @@ HXTEST(lines_are_one_pixel_a_step_and_within_half_of_the_true_one) {
     }
 }
 
+/* Graphs have a way of their own: it must give the lines' own pixels. */
+HXTEST(a_graph_is_its_lines) {
+    static Screen graph, lines, before;
+    unsigned sent = 0, sent_as_lines = 0;
+    for (int i = 0; i < 10000; i++) {
+        int format = rnd() & 1 ? 1 : 8, grey = format == 8 && rnd() & 1;
+        screen_init(&graph, format);
+        noise(&graph);
+        lines = before = graph;
+        lines.s.pixels = lines.mem + 16;
+        lines.s.dirty = &lines.dirty;
+        before.s.pixels = before.mem + 16;
+        graph.s.grey = lines.s.grey = grey != 0;
+        if (rnd() & 1) {
+            int x = between(-5, W), y = between(-5, H), w = between(0, W), h = between(0, H);
+            gfx_clip(&graph.s, x, y, w, h);
+            gfx_clip(&lines.s, x, y, w, h);
+        }
+        GfxPoint p[GFX_MAX_POINTS];
+        unsigned n = (unsigned)between(2, GFX_MAX_POINTS);
+        int x = between(-3, W + 2), y = between(0, H - 1), way = rnd() & 1 ? 1 : -1;
+        int steep = between(0, 3) * between(0, 14);
+        for (unsigned k = 0; k < n; k++) {
+            p[k] = (GfxPoint){ (int16_t)x, (int16_t)y };
+            x += rnd() % 40 ? way : between(-4, 4);        /* now and then something else */
+            y += between(-steep, steep);
+            if (rnd() % 8) y = y < 0 ? 0 : y >= H ? H - 1 : y;
+        }
+        uint8_t c = (uint8_t)(format == 8 ? rnd() : rnd() & 1);
+        gfx_poly(&graph.s, p, n, GFX_POLY_OPEN, c);
+        for (unsigned k = 0; k + 1 < n; k++)
+            gfx_line(&lines.s, p[k].x, p[k].y, p[k + 1].x, p[k + 1].y, c);
+        HXREQUIRE(guards_ok(&graph));
+        for (int v = 0; v < H; v++)
+            for (int u = 0; u < W; u++) {
+                int got = gfx_get(&graph.s, u, v);
+                if (got != gfx_get(&lines.s, u, v))
+                    HXFAIL("graph %d (format %d grey %d) at %d,%d: %d, lines %d", i, format, grey,
+                           u, v, got, gfx_get(&lines.s, u, v));
+                if (got != gfx_get(&before.s, u, v) && !in_dirty(&graph.dirty, u, v))
+                    HXFAIL("graph %d changed %d,%d and didn't say so", i, u, v);
+            }
+        sent += gfx_dirty_area(&graph.dirty) / 16u;
+        sent_as_lines += gfx_dirty_area(&lines.dirty) / 16u;
+    }
+    HXREQUIRE(sent <= sent_as_lines + sent_as_lines / 10u);   /* and marks about as little */
+}
+
 HXTEST(filled_polygons_hold_every_pixel_inside_and_their_outline) {
     static Screen f, o;
     for (int i = 0; i < 4000; i++) {
