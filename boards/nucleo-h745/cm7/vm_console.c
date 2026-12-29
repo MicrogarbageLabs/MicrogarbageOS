@@ -3,6 +3,7 @@
  *  Public domain (CC0). No warranty.
  * ============================================================ */
 #include "vm_console.h"
+#include "lcdlink.h"
 #include "usb_cdc.h"
 #include "vm/host_platform.h"
 
@@ -36,7 +37,7 @@ static int console_read(VmHostTransport *t, void *buf, unsigned cap) {
     unsigned char *out = buf;
     unsigned n = 0;
     int c;
-    while (n < cap && (c = usb_cdc_getc()) >= 0) out[n++] = (unsigned char)c;
+    while (n < cap && (c = lcdlink_getc()) >= 0) out[n++] = (unsigned char)c;
     return (int)n;
 }
 

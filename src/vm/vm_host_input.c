@@ -66,6 +66,11 @@ static void unload_hook(uint16_t vm_id, void *userdata) {
     vm_host_input_release_for_vm(vm_id);
 }
 
+void vm_host_input_set(Input *input) {
+    g_input = input;
+    g_owner = NO_OWNER;
+}
+
 bool vm_host_install_input(VmSystem *sys, Input *input) {
     static const struct { uint32_t number; VmEcallHandler handler; } k_calls[] = {
         { SYS_INPUT_OPEN,  handle_open  },
@@ -81,7 +86,6 @@ bool vm_host_install_input(VmSystem *sys, Input *input) {
         while (i--) vm_ecall_unregister(sys->ecall_router, k_calls[i].number);
         return false;
     }
-    g_input = input;
-    g_owner = NO_OWNER;
+    vm_host_input_set(input);
     return true;
 }

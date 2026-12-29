@@ -45,6 +45,22 @@ with the USB keyboard. `/host` has the programs: try `/host/snake.elf`, or
 folder's `demo.c`, `keys.c` and `panel.c`. Shift+Page Up looks back; Ctrl+Alt+Backspace ends a program.
 Any other `--size` works, from about 128x64. See `docs/terminal.md`.
 
+## A window for a board
+
+A board with no screen or keyboard can have this window as both, over its USB
+serial port (`viewer.c`):
+
+```
+hxide build release -t viewer        # viewer-windows for viewer.exe
+./dist/viewer/release/viewer --size=320x240 --color demo
+```
+
+The program is one that's on the board, by name. `../../boards/nucleo-h745`
+has the firmware for it, and says what it can run. The options are the
+host's, where they make sense, and `--port=`.
+
+## The host's options
+
 | Option | |
 |---|---|
 | `--size=WxH`, `--color` | the screen; 128x64 and 1-bit unless given |

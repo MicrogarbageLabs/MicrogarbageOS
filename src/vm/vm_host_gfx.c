@@ -130,6 +130,11 @@ static void unload_hook(uint16_t vm_id, void *userdata) {
     vm_host_gfx_release_for_vm(vm_id);
 }
 
+void vm_host_gfx_set_display(Display *display) {
+    g_display = display;
+    g_owner = NO_OWNER;
+}
+
 bool vm_host_install_gfx(VmSystem *sys, Display *display) {
     static const struct { uint32_t number; VmEcallHandler handler; } k_calls[] = {
         { SYS_GFX_OPEN,    handle_open    },
@@ -147,7 +152,6 @@ bool vm_host_install_gfx(VmSystem *sys, Display *display) {
         while (i--) vm_ecall_unregister(sys->ecall_router, k_calls[i].number);
         return false;
     }
-    g_display = display;
-    g_owner = NO_OWNER;
+    vm_host_gfx_set_display(display);
     return true;
 }

@@ -24,7 +24,11 @@ const char *vmhost_init(void);
  * couldn't. */
 const char *vmhost_start(const char *name);
 
-/* The names of the built-in guests: "shell|car|count|...". */
+/* Ends them all, wherever they are. */
+void vmhost_stop(void);
+
+/* The names of the built-in guests: "shell|car|count|...". Those that draw
+ * are among them while there is a screen (lcdlink.h). */
 const char *vmhost_guests(void);
 
 /* Steps the VMs for up to about a millisecond. True if any ran. */

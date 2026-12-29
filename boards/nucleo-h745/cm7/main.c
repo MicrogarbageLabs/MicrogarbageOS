@@ -2,11 +2,13 @@
  *  main.c — the M7's program: a heartbeat on LD1, Microgarbage OS's
  *  shell in a VM on the USB serial port (CN13, vmhost.h), and the
  *  board's command line (shell.h) on the UART (the ST-LINK's serial
- *  port), RTT, and CN13 when no guest has it.
+ *  port), RTT, and CN13 when no guest has it. The PC's viewer makes
+ *  CN13 a screen and a keyboard instead (lcdlink.h).
  *  Public domain (CC0). No warranty.
  * ============================================================ */
 #include "board.h"
 #include "h745.h"
+#include "lcdlink.h"
 #include "rtt.h"
 #include "shell.h"
 #include "usb_cdc.h"
@@ -41,14 +43,18 @@ int main(void) {
     banner();
     shell_prompt();
 
+    uint32_t opens = 0;
     bool     was_open = false;
     uint32_t next_beat = 0;
     for (;;) {
         /* A terminal that just opened the USB port missed the banner,
          * and gets the OS shell. One that comes back to a shell still
          * running gets its prompt at Enter. */
-        bool open = usb_cdc_open();
-        if (open && !was_open) {
+        uint32_t count = usb_cdc_opens();
+        bool open = usb_cdc_open(), again = count != opens;
+        opens = count;
+        if (open != was_open || again) lcdlink_reset(opens);
+        if (open && (!was_open || again)) {
             banner();
             if (vmhost_busy()) {
                 printf("A guest is still running here: press Enter.\n");
@@ -62,17 +68,18 @@ int main(void) {
         }
         was_open = open;
 
-        bool typed = false;
+        bool typed = lcdlink_poll();
         int  c;
         /* While a guest runs, what's typed on CN13 is its input. */
-        if (!vmhost_busy())
-            while ((c = usb_cdc_getc()) >= 0) { shell_input(SHELL_USB, (char)c); typed = true; }
+        if (!vmhost_busy() && !lcdlink_on())
+            while ((c = lcdlink_getc()) >= 0) { shell_input(SHELL_USB, (char)c); typed = true; }
         while ((c = rtt_getc()) >= 0) { shell_input(SHELL_RTT, (char)c); typed = true; }
         while ((c = board_console_getc()) >= 0) { shell_input(SHELL_UART, (char)c); typed = true; }
 
         bool was_busy = vmhost_busy();
         if (vmhost_poll()) typed = true;
         if (was_busy && !vmhost_busy()) {
+            if (lcdlink_on()) lcdlink_ended();
             printf("\nBack on the board's command line: vm shell for the OS shell.\n");
             shell_prompt();
         }

@@ -1,0 +1,161 @@
+/* ============================================================
+ *  lcdlink.c — see lcdlink.h. Public domain (CC0). No warranty.
+ * ============================================================ */
+#include "lcdlink.h"
+#include "board.h"
+#include "screen.h"
+#include "usb_cdc.h"
+#include "vm_console.h"
+#include "vmhost.h"
+#include "gfx/display_link.h"
+#include "term/term.h"
+#include "vm/host_platform.h"
+#include "vm/vm_host_stdio.h"
+#include "vm/vm_host_term.h"
+
+#include <stdio.h>
+#include <string.h>
+
+static uint32_t g_opens;                   /* the opening of the port this is about */
+static bool g_on;                          /* a screen, not a terminal's */
+static bool g_drawing;                     /* there is one: the hello made sense */
+
+/* While it's a terminal's: what's typed, and perhaps the start of a hello.
+ * More than the USB driver holds, so that a hello behind bytes that nobody
+ * read still gets here after lcdlink_reset. */
+static uint8_t      g_typed[1024];
+static unsigned     g_head, g_count;
+static LinkListener g_listener;
+
+/* While it's a screen: */
+static DisplayLink  g_link;
+static LinkReader   g_reader;
+static Term         g_term;
+static VmHostTerm   g_console;
+/* 53x30 characters (320x240) and 40 lines above them. A smaller screen has
+ * more lines above; a bigger one in 1 bit gets bigger letters. */
+static TermCell     g_cells[TERM_CELLS(53, 30, 40)] __attribute__((section(".axibss")));
+
+static uint32_t room(void *ctx) { (void)ctx; return (uint32_t)usb_cdc_tx_room(); }
+static void write(void *ctx, const uint8_t *data, uint32_t n) { (void)ctx; usb_cdc_write((const char *)data, n); }
+
+static void refuse(const char *why) {
+    uint8_t packet[LINK_HEADER + 240];
+    size_t  n = strlen(why);
+    unsigned bytes = link_packet(packet, LINK_ERROR, why, n > 240 ? 240 : (unsigned)n);
+    write(NULL, packet, bytes);
+}
+
+static bool open_console(const DisplayInfo *info) {
+    const int cells = (int)(sizeof g_cells / sizeof g_cells[0]);
+    for (int scale = info->scale ? info->scale : 1; scale <= 16; scale++) {
+        int cols, rows;
+        vm_host_term_fit(info, scale, &cols, &rows);
+        if (!cols || !rows) return false;
+        if (cols * rows * 3 > cells) continue;
+        int above = cells / cols - rows * 3;
+        return term_init(&g_term, cols, rows, above > 200 ? 200 : above, g_cells, (size_t)cells) &&
+               vm_host_term_init(&g_console, &g_term, &screen_display, &screen_input, scale);
+    }
+    return false;
+}
+
+static void start(const LinkHello *h) {
+    DisplayInfo info = { .width = h->width, .height = h->height, .format = h->format, .grey = h->grey,
+                         .scale = h->letters, .align_x = h->format == GFX_1BIT ? 8 : 1, .align_y = 1 };
+    vmhost_stop();
+    usb_cdc_tx_drop();
+    board_console_usb(false);              /* the board's own messages: the UART and RTT only */
+    g_on = true;
+    g_drawing = false;
+    memset(&g_reader, 0, sizeof g_reader);
+    display_link_init(&g_link, &info, room, write, NULL);
+    if (!screen_open(&info, &display_link, &g_link, h->uk ? &input_layout_uk : &input_layout_us) ||
+        !open_console(&info)) {
+        refuse("the board has no memory for a screen like that: 320x240 at most in 8 bits, "
+               "and 640x480 or so in 1");
+        return;
+    }
+    vm_host_set_transport(&g_console.transport);
+    const char *err = vmhost_start(h->program[0] ? h->program : "menu");
+    if (err) {
+        char why[240];
+        snprintf(why, sizeof why, "%s: %s; there are %s", h->program, err, vmhost_guests());
+        refuse(why);
+        return;
+    }
+    g_drawing = true;
+    printf("\nThe USB port is a screen, %ux%u.\n", (unsigned)h->width, (unsigned)h->height);
+}
+
+void lcdlink_reset(uint32_t opens) {
+    g_opens = opens;
+    g_head = g_count = 0;
+    memset(&g_listener, 0, sizeof g_listener);
+    if (!g_on) return;
+    vmhost_stop();
+    screen_close();
+    vm_host_set_transport(vm_console_usb());
+    usb_cdc_tx_drop();
+    board_console_usb(true);
+    g_on = g_drawing = false;
+    printf("\nThe USB port is a terminal's again.\n");
+}
+
+static bool listen(void) {
+    LinkHello hello;
+    bool      heard = false, any = false;
+    int       c;
+    while (!heard && sizeof g_typed - g_count >= LINK_HELLO_BYTES && (c = usb_cdc_getc()) >= 0) {
+        uint8_t  out[LINK_HELLO_BYTES];
+        unsigned n = link_listen(&g_listener, (uint8_t)c, out, &hello, &heard);
+        for (unsigned i = 0; i < n; i++) g_typed[(g_head + g_count++) % sizeof g_typed] = out[i];
+        any = true;
+    }
+    if (heard) start(&hello);
+    return any;
+}
+
+static bool take_packets(uint32_t now) {
+    LinkHello hello;
+    bool any = false;
+    int  c;
+    while ((c = usb_cdc_getc()) >= 0) {
+        any = true;
+        if (!link_read(&g_reader, (uint8_t)c)) continue;
+        const uint8_t *d = g_reader.data;
+        if (g_reader.type == LINK_HELLO && link_read_hello(d, g_reader.bytes, &hello)) {
+            start(&hello);                 /* it didn't hear the answer, or wants another */
+            break;
+        }
+        if (!g_drawing) continue;
+        if (g_reader.type == LINK_KEY && g_reader.bytes == 2)
+            vm_host_term_key(&g_console, vmhost_system(), d[0], d[1] != 0, now);
+        else if (g_reader.type == LINK_PLUG && g_reader.bytes == 1)
+            input_keyboard(&screen_input, d[0] != 0, now);
+    }
+    return any;
+}
+
+bool lcdlink_on(void) { return g_on; }
+
+bool lcdlink_poll(void) {
+    if (usb_cdc_opens() != g_opens) return false;
+    if (!g_on) return listen();
+    uint32_t now = host_platform_monotonic_ms(NULL);
+    bool     any = take_packets(now);
+    if (!g_drawing) return any;
+    input_poll(&screen_input, now);
+    (void)vm_host_term_poll(&g_console, now);
+    return display_link_poll(&g_link) || any;
+}
+
+void lcdlink_ended(void) { display_link_ended(&g_link); }
+
+int lcdlink_getc(void) {
+    if (!g_count) return -1;
+    int c = g_typed[g_head];
+    g_head = (g_head + 1u) % sizeof g_typed;
+    g_count--;
+    return c;
+}

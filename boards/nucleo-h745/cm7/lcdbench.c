@@ -23,10 +23,11 @@
 #include "board.h"
 #include "guests.h"
 #include "h745.h"
+#include "lcdlink.h"
+#include "screen.h"
 #include "vmhost.h"
 #include "gfx/display.h"
 #include "gfx/panel_st7789.h"
-#include "input/input.h"
 #include "vm/host_platform.h"
 #include "vm/vm_host_gfx.h"
 #include "vm/vm_host_input.h"
@@ -125,13 +126,6 @@ static const DisplayBackend k_colour = { colour_present, colour_palette, NULL };
 
 /* ---- the display ---- */
 
-enum { BUFFER = GFX_BYTES(320, 240, GFX_8BIT) };
-static uint8_t g_pixels[2][BUFFER] __attribute__((section(".axibss"), aligned(32)));
-static uint8_t g_letters[8 * 1024] __attribute__((section(".axibss"), aligned(32)));   /* grey ones, kept */
-static GfxGlyphs g_glyphs;
-static Display g_display;
-static Input   g_input;
-
 static bool open_display(bool colour_panel, unsigned format, unsigned grey) {
     DisplayInfo info = { .width = 128, .height = 64, .format = GFX_1BIT, .align_x = 8, .align_y = 1 };
     if (colour_panel) {
@@ -139,11 +133,7 @@ static bool open_display(bool colour_panel, unsigned format, unsigned grey) {
         st7789_info(&g_panel, &info);
         info.grey = (uint8_t)grey;
     }
-    if (!display_init(&g_display, &info, colour_panel ? &k_colour : &k_rows, &g_panel,
-                      g_pixels[0], g_pixels[1])) return false;
-    gfx_glyphs_init(&g_glyphs, g_letters, sizeof g_letters);
-    if (grey) g_display.surface.glyphs = &g_glyphs;
-    return true;
+    return screen_open(&info, colour_panel ? &k_colour : &k_rows, &g_panel, &input_layout_us);
 }
 
 /* ---- updates of a set size ---- */
@@ -153,7 +143,7 @@ static unsigned mhz(void) { return (unsigned)(board_clock()->sys_hz / 1000000u);
 static void restart(void) {
     memset(&g_c, 0, sizeof g_c);
     g_wire = 0;
-    g_display.stats = (DisplayStats){ 0 };
+    screen_display.stats = (DisplayStats){ 0 };
 }
 
 static void line_of_text(GfxSurface *s, int y, int scale, unsigned from, uint8_t ink) {
@@ -199,17 +189,17 @@ static void updates(void) {
     for (int what = 0; what < 4; what++) {
         for (unsigned i = 0; i <= TIMES + 1; i++) {       /* two not counted: the first copy */
             if (i == 2) restart();                        /* is of whatever was there before */
-            GfxSurface *s = display_draw(&g_display);
+            GfxSurface *s = display_draw(&screen_display);
             uint32_t    c0 = DWT_CYCCNT;
             draw(s, what, i);
             g_c.draw += DWT_CYCCNT - c0;
-            display_present(&g_display, 0);
+            display_present(&screen_display, 0);
         }
-        uint64_t all = (uint64_t)g_display.info.width * g_display.info.height * TIMES;
+        uint64_t all = (uint64_t)screen_display.info.width * screen_display.info.height * TIMES;
         printf("  %-22s", k_names[what]);
         us(g_c.draw, TIMES); us(g_c.find, TIMES); us(g_c.copy, TIMES); us(g_c.panel, TIMES);
         us(g_c.draw + g_c.find + g_c.copy + g_c.panel, TIMES);
-        printf("  %3u%% %7u\n", (unsigned)(g_display.stats.sent * 100u / all), (unsigned)(g_wire / TIMES));
+        printf("  %3u%% %7u\n", (unsigned)(screen_display.stats.sent * 100u / all), (unsigned)(g_wire / TIMES));
     }
 }
 
@@ -223,8 +213,8 @@ typedef struct {
 
 static void type(uint8_t usage) {
     uint32_t now = host_platform_monotonic_ms(NULL);
-    input_key(&g_input, usage, true, now);
-    input_key(&g_input, usage, false, now);
+    input_key(&screen_input, usage, true, now);
+    input_key(&screen_input, usage, false, now);
 }
 
 /* Steps the VM as the main loop would, asleep when it is. Returns the cycles
@@ -239,7 +229,7 @@ static uint64_t run_for(VmSystem *sys, unsigned ms, const uint8_t *keys, unsigne
             if (!keys[at]) at = 0;
             next += every_ms;
         }
-        input_poll(&g_input, now);
+        input_poll(&screen_input, now);
         uint32_t          c0 = DWT_CYCCNT;
         VmSchedStepResult r = vm_system_step(sys);
         cycles += DWT_CYCCNT - c0;
@@ -261,7 +251,7 @@ static void part(VmSystem *sys, const Part *p) {
     printf("  %-22s", p->name);
     percent(g_c.draw, of); percent(g_c.find, of); percent(g_c.copy, of); percent(g_c.panel, of);
     percent(native, of); percent(busy - native, of);
-    unsigned frames = (unsigned)g_display.stats.frames;
+    unsigned frames = (unsigned)screen_display.stats.frames;
     printf("  %3u", frames * 1000u / MS);
     if (frames) { us(native, frames); us(busy - native, frames); }
     printf("\n");
@@ -305,26 +295,18 @@ int lcdbench_main(void) {
         { "320x240, 8 bits a pixel, on a colour panel", true,  GFX_8BIT, 0 },
         { "320x240, 16 greys, on a colour panel",       true,  GFX_8BIT, 4 },
     };
-    static bool installed;
     VmSystem *sys = vmhost_system();
-    if (!sys || vmhost_busy()) {
-        printf("A guest is running: exit it first.\n");
+    if (!sys || vmhost_busy() || lcdlink_on()) {
+        printf("A guest is running, or the USB port is a screen: exit it first.\n");
         return 1;
     }
     for (unsigned i = 0; i < sizeof k / sizeof k[0]; i++) {
         if (!open_display(k[i].colour_panel, k[i].format, k[i].grey)) { printf("no display\n"); return 1; }
-        if (!installed) {
-            input_init(&g_input, &input_layout_us);
-            if (!vm_host_install_gfx(sys, &g_display) || !vm_host_install_input(sys, &g_input)) {
-                printf("the display service didn't install\n");
-                return 1;
-            }
-            installed = true;
-        }
-        input_keyboard(&g_input, true, host_platform_monotonic_ms(NULL));
+        input_keyboard(&screen_input, true, host_platform_monotonic_ms(NULL));
         printf("%s:\n", k[i].name);
         updates();
         interface(sys);
     }
+    screen_close();
     return 0;
 }

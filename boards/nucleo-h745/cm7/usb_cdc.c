@@ -91,7 +91,7 @@ static bool     g_zlp;                     /* a control read still owes a zero-l
 static uint8_t  g_config_value;
 static uint8_t  g_line_coding[7] = { 0x00, 0xC2, 0x01, 0x00, 0, 0, 8 };   /* 115200 8N1 */
 static volatile bool     g_configured, g_dtr;
-static volatile uint32_t g_resets;
+static volatile uint32_t g_resets, g_opens;
 
 /* From the host: the interrupt writes rx_head, the program reads rx_tail.
  * Endpoint 1 OUT is only armed with room for a whole packet; otherwise
@@ -104,6 +104,7 @@ static volatile bool     g_rx_paused;
 static uint8_t           g_tx[2048];
 static volatile uint32_t g_tx_head, g_tx_tail;
 static volatile bool     g_tx_busy;
+static bool              g_tx_full;       /* the last packet was: the host waits for more */
 
 static uint32_t irq_save(void) {
     uint32_t primask;
@@ -161,7 +162,10 @@ static uint32_t rx_room(void) {
 }
 
 /* Starts the next IN packet, if there's data and none is in flight. Runs
- * in the interrupt, or with it masked. */
+ * in the interrupt, or with it masked. One at a time: a transfer of 8 stopped
+ * after the first, for good, whatever the FIFO's size, and 4 were no faster
+ * for a screen (lcdlink.h). The host hands on what it has when a
+ * packet comes that isn't full, so after a full last one goes an empty one. */
 static void tx_kick(void) {
     if (g_tx_busy || !g_configured) return;
     uint32_t head = g_tx_head, tail = g_tx_tail, n = 0;
@@ -170,7 +174,8 @@ static void tx_kick(void) {
         packet[n++] = g_tx[tail];
         tail = (tail + 1u) % sizeof g_tx;
     }
-    if (!n) return;
+    if (!n && !g_tx_full) return;
+    g_tx_full = n && n % DATA_SIZE == 0;
     g_tx_tail = tail;
     g_tx_busy = true;
     ep_in_start(EP_DATA, packet, n, DATA_SIZE);
@@ -212,7 +217,7 @@ static void set_configuration(uint8_t value) {
     OTG_DAINTMSK |= (1u << EP_DATA) | (1u << (16 + EP_DATA));
     g_rx_head = g_rx_tail = 0;
     g_tx_tail = g_tx_head;
-    g_rx_paused = g_tx_busy = false;
+    g_rx_paused = g_tx_busy = g_tx_full = false;
     g_configured = true;
     data_out_arm();
 }
@@ -263,6 +268,7 @@ static void handle_setup(void) {
             return;
         }
         if (request == 0x22) {             /* SET_CONTROL_LINE_STATE: DTR [0], RTS [1] */
+            if ((value & 1u) && !g_dtr) g_opens++;
             g_dtr = value & 1u;
             { ep0_ack(); return; }
         }
@@ -522,6 +528,14 @@ void usb_cdc_write(const char *data, size_t len) {
 size_t usb_cdc_tx_room(void) {
     return (g_tx_tail - g_tx_head - 1u) % sizeof g_tx;
 }
+
+void usb_cdc_tx_drop(void) {
+    uint32_t primask = irq_save();
+    g_tx_tail = g_tx_head;
+    irq_restore(primask);
+}
+
+uint32_t usb_cdc_opens(void) { return g_opens; }
 
 int usb_cdc_getc(void) {
     uint32_t tail = g_rx_tail;

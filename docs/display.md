@@ -221,6 +221,10 @@ reads them has no path to it.
 6. **SSD1306 OLED:** 128x64. Its bytes run down the screen, eight rows
    each, so this one rearranges the pixels: a check that the HAL isn't
    shaped around one panel.
+7. **A PC, over a serial port** (`gfx/display_link.h`): the changed
+   rectangles, compressed, as packets; a viewer on the PC draws them in the
+   window above and sends its keys back. For a board with no screen yet: the
+   Nucleo's USB port does it.
 
 ### The first panel: Waveshare's 2inch LCD Module
 

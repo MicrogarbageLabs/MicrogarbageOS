@@ -122,6 +122,18 @@ HXTEST(a_guest_is_told_the_screen_is_grey) {
     HXCHECK_EQ_INT(-VM_EINVAL, call(0, SYS_GFX_PALETTE, DATA, 0, 1));
 }
 
+HXTEST(a_display_that_goes_and_comes_back) {
+    HXREQUIRE(start(8, true));
+    HXREQUIRE_EQ_INT(0, call(0, SYS_GFX_OPEN, DATA + 100, 0, 0));
+    vm_host_gfx_set_display(NULL);
+    HXCHECK(!vm_host_gfx_in_use());
+    HXCHECK_EQ_INT(-VM_ENODEV, call(0, SYS_GFX_PRESENT, 0, 0, 0));
+    HXCHECK_EQ_INT(-VM_ENODEV, call(1, SYS_GFX_OPEN, DATA + 100, 0, 0));
+    vm_host_gfx_set_display(&g_d);
+    HXCHECK_EQ_INT(-VM_EBUSY, call(0, SYS_GFX_PRESENT, 0, 0, 0));      /* it has to open it again */
+    HXCHECK_EQ_INT(0, call(1, SYS_GFX_OPEN, DATA + 100, 0, 0));
+}
+
 HXTEST(one_owner_and_a_clean_screen_for_the_next) {
     HXREQUIRE(start(8, true));
     HXCHECK_EQ_INT(-VM_EBUSY, call(0, SYS_GFX_PRESENT, 0, 0, 0));      /* not opened */

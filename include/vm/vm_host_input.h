@@ -22,6 +22,9 @@
  * NULL: the host has none, and SYS_INPUT_OPEN says so. */
 bool vm_host_install_input(VmSystem *sys, Input *input);
 
+/* Another input, or NULL for none. A guest that has the old one loses it. */
+void vm_host_input_set(Input *input);
+
 /* A guest has the keys. */
 bool vm_host_input_in_use(void);
 

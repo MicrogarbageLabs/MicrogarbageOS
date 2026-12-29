@@ -14,6 +14,7 @@
 
 #include "clock.h"
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -24,6 +25,7 @@ const ClockInfo *board_clock(void);        /* what board_init set the clocks to 
 void board_led(int led, int on);
 void board_led_toggle(int led);
 void board_console_write(const char *data, size_t len);
+void board_console_usb(bool on);           /* whether it goes to CN13 too (on, at first) */
 int board_console_getc(void);              /* a byte typed on the UART, or -1 */
 void USART3_IRQHandler(void);
 void board_fault_blink(void);              /* never returns */

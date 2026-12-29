@@ -56,6 +56,33 @@ The commands: `help`, `info`, `led green|yellow|red on|off|toggle`,
 `usb` (the link's state), `vm NAME`, `mem`, `bench NAME` (a benchmark
 natively, below) and `reset`.
 
+**A screen and a keyboard over USB:** the board has neither, but CN13 can
+be both. The viewer in `examples/09_display` opens the port instead of a
+terminal, and shows a program's picture in a window on the PC; what's
+typed there is the program's keyboard. The board needs no LCD and no USB
+host:
+
+```sh
+cd examples/09_display && hxide build release -t viewer      # once; it needs the library and ./get-hxui.sh
+dist/viewer/release/viewer                                   # menu.elf, on 128x64 in black and white
+dist/viewer/release/viewer --size=320x240 --grey=4 panel
+dist/viewer/release/viewer shell                             # the OS shell on a 320x240 colour screen
+```
+
+Its programs are menu, panel, demo and keys, which draw, and everything
+in `/host`, on a terminal drawn on the screen. `--port=/dev/ttyACM0`, or
+`--port=COM5` on Windows (`-t viewer-windows`), says which port; Linux
+finds it. A terminal gets the shell as before: the viewer begins with a
+hello, and only then does the port change (`cm7/lcdlink.c`; the bytes are
+in `include/gfx/display_link.h`). **What was running on CN13 ends** when
+the viewer connects, and the viewer's program when its window closes.
+
+The screen is up to 320x240 in 8 bits (colour or grey), or some 640x480
+in 1. Only what changed is sent, compressed: demo.elf at 320x240 in
+colour runs at its 60 frames a second, on 160 KB a second of USB. The
+guests see an ordinary display and keyboard, so they'll run the same on a
+real panel.
+
 **The VMs:** the firmware links the library (`microgarbage-cm7`) and
 builds the guests into flash (`cm7/vmhost.c`, `cm7/guests.c`). `vm NAME`
 starts one on CN13: `shell`, or a program straight from flash (`vm
@@ -257,7 +284,7 @@ Putting the interpreter in ITCM, or the old decode cache in DTCM, made
 no difference: with the caches on, flash and AXI SRAM keep up. The block
 cache is in DTCM anyway (`.dtcmbss`), out of the data cache's way.
 
-- **No CubeMX or ST HAL:** about 1900 lines in all, comments aside:
+- **No CubeMX or ST HAL:** about 2200 lines in all, comments aside:
   startup code, a linker script, a USB driver, and the registers it uses
   (`common/h745.h`).
 - **Clock:** the M7 at 400 MHz, AXI and AHB (and the M4) at 200, APB at
@@ -280,8 +307,9 @@ cache is in DTCM anyway (`.dtcmbss`), out of the data cache's way.
   or if any step's ready bit never comes.
 - **Memory:** code in flash bank 1, data and the stack in DTCM, and the
   interpreter's 52 KB block cache. In AXI
-  SRAM, the library's bss, the VMs' slabs (176 KB) and `bench lcd`'s two
-  screen buffers and letters (158 KB), together 442 KB, then the heap. D2's SRAM (288 KB) holds the two RAM disks
+  SRAM, the library's bss, the VMs' slabs (176 KB), the screen's two
+  buffers and letters (158 KB, for the viewer or `bench lcd`) and its
+  terminal's text (27 KB), together 469 KB, then the heap. D2's SRAM (288 KB) holds the two RAM disks
   (`cm7/h745_cm7.ld`); its clocks are off after reset.
 - **The platform layer:** SysTick counts milliseconds, at the core's clock, for
   `host_platform_monotonic_ms`, and `host_platform_sleep_ms` sleeps with
@@ -317,7 +345,7 @@ hxide build release -t cm7                                   # in the top folder
 (cd examples/05_shell && hxide build release -t shell)
 examples/common/get-hxuui.sh                                 # once
 (cd examples/05_shell/host_files_src && hxide build release --all-targets)
-(cd examples/09_display && hxide build release -t menu && hxide build release -t panel)   # for bench lcd
+(cd examples/09_display && hxide build release --all-targets)   # the programs that draw
 (cd boards/nucleo-h745/bench && hxide build release --all-targets)   # the native benchmarks
 ```
 
@@ -362,7 +390,8 @@ Enter for a prompt: the banner goes out at startup, before you open it.
 
 **The board's own USB port** (CN13) is a serial port of its own, made by
 the firmware (`cm7/usb_cdc.c`): another `/dev/ttyACMn`, any speed. Its
-banner comes when the terminal opens the port.
+banner comes when the terminal opens the port. The viewer makes it a
+screen and a keyboard instead (above).
 
 On Linux your user needs access to the ports. The ST-LINK's usually
 comes with a udev rule that grants it to whoever is logged in; for
@@ -395,6 +424,6 @@ nc localhost 9090            # in another terminal
 ```
 nucleo-h745.hxproj   the hxide project: a target per core (cm7 so far)
 common/              for both cores: the registers (h745.h), RTT
-cm7/                 the M7's program: startup, clocks, board, USB serial, shell, the VMs and their console, the LCD benchmark, newlib's syscalls, main, linker script
+cm7/                 the M7's program: startup, clocks, board, USB serial, shell, the VMs and their console, the screen over USB, the LCD benchmark, newlib's syscalls, main, linker script
 bench/               the OS shell's benchmarks built natively for the M7, for the bench command (a library each, at -O2)
 ```

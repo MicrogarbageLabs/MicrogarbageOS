@@ -31,6 +31,13 @@ void usb_cdc_write(const char *data, size_t len);
 /* How many bytes usb_cdc_write can take right now without dropping any. */
 size_t usb_cdc_tx_room(void);
 
+/* Forgets what's queued and not yet on its way. */
+void usb_cdc_tx_drop(void);
+
+/* How many times the port has been opened: one that was closed and opened
+ * again between two looks at usb_cdc_open shows here. */
+uint32_t usb_cdc_opens(void);
+
 /* A byte from the host, or -1 if none has come. */
 int usb_cdc_getc(void);
 

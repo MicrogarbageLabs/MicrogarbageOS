@@ -32,6 +32,10 @@
  * NULL: there's no screen, and SYS_GFX_OPEN says so. */
 bool vm_host_install_gfx(VmSystem *sys, Display *display);
 
+/* Another display, or NULL for none, for a device whose screen comes and
+ * goes. A guest that has the old one loses it. */
+void vm_host_gfx_set_display(Display *display);
+
 /* A guest has the screen. */
 bool vm_host_gfx_in_use(void);
 

@@ -98,15 +98,18 @@ int board_console_getc(void) {
     return c;
 }
 
+static bool g_to_usb = true;
+void board_console_usb(bool on) { g_to_usb = on; }
+
 void board_console_write(const char *data, size_t len) {
     size_t start = 0;
-    for (size_t i = 0; i < len; i++) {
+    for (size_t i = 0; g_to_usb && i < len; i++) {
         if (data[i] != '\n') continue;
         usb_cdc_write(data + start, i - start);
         usb_cdc_write("\r\n", 2);
         start = i + 1;
     }
-    usb_cdc_write(data + start, len - start);
+    if (g_to_usb) usb_cdc_write(data + start, len - start);
     rtt_write(data, len);
     for (size_t i = 0; i < len; i++) {
         if (data[i] == '\n') uart_putc('\r');

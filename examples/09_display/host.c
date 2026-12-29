@@ -8,7 +8,7 @@
  * --shell puts a terminal on the screen instead (vm/vm_host_term.h) and runs
  * the shell of 05_shell on it, which runs other guests of either kind.
  *
- * The window's keys go to a pretend USB keyboard (usb/usb_sim.h), and come
+ * The window's keys go to a pretend USB keyboard (pretend_keyboard.h), and come
  * back through the USB host as they would on a device with a real one: F12
  * plugs it in and out.
  *
@@ -20,14 +20,12 @@
  */
 
 #include "display_hxui.h"
+#include "pretend_keyboard.h"
 
 #include "vm/host_platform.h"
 #include "input/input.h"
 #include "storage/trashfs.h"
 #include "term/term.h"
-#include "usb/usb_host.h"
-#include "usb/usb_keyboard.h"
-#include "usb/usb_sim.h"
 #include "vm/vm_host_fs.h"
 #include "vm/vm_host_gfx.h"
 #include "vm/vm_host_input.h"
@@ -69,12 +67,9 @@ static bool       g_shell;       /* the console is on the screen */
 static uint8_t       g_disk[128 * 1024];
 static TrashfsVolume g_td0;
 
-/* ---- the keyboard: USB port, host, driver, input ---- */
+/* ---- the keyboard ---- */
 
-static UsbSim      g_port;
-static UsbHost     g_usb;
-static UsbKeyboard g_keyboard;
-static Input       g_input;
+static Input g_input;
 
 static void on_key(void *ctx, uint8_t usage, bool down) {
     (void)ctx;
@@ -86,69 +81,10 @@ static void on_plugged(void *ctx, bool in) {
     input_keyboard(&g_input, in, host_platform_monotonic_ms(NULL));
 }
 
-static void keyboard_init(const InputLayout *layout) {
-    static const UsbKeyboardEvents events = { on_key, on_plugged };
-    input_init(&g_input, layout);
-    usb_sim_init(&g_port);
-    usb_keyboard_init(&g_keyboard, &events, NULL);
-    usb_host_init(&g_usb, &usb_sim, &g_port);
-    usb_host_add_class(&g_usb, &usb_keyboard_class, &g_keyboard);
-}
-
-/* --type: a key every 50 ms from half a second in, as if somebody typed. */
-static const char *g_type;
-
-/* The key that types c, and whether with Shift. */
-static uint8_t key_for(char c, bool *shift) {
-    const InputLayout *l = g_input.layout;
-    for (int k = 0; k < INPUT_LAYOUT_KEYS; k++) {
-        *shift = l->shift[k] == c && l->plain[k] != c;
-        if (*shift || l->plain[k] == c) return (uint8_t)(INPUT_LAYOUT_FIRST + k);
-    }
-    return 0;
-}
-
-static void type_next(uint32_t now) {
-    static uint32_t next;
-    if (!g_type || !*g_type || g_usb.state != USB_READY) return;
-    if (!next) next = now + 500;
-    if ((int32_t)(now - next) < 0) return;
-    next = now + 50;
-    char c = *g_type++;
-    bool    shift = false;
-    uint8_t usage = 0;
-    if (c == '\\' && *g_type) {        /* a key that isn't a letter */
-        c = *g_type++;
-        switch (c) {
-        case 'n': usage = INPUT_KEY_ENTER; break;
-        case 't': usage = INPUT_KEY_TAB; break;
-        case 'e': usage = INPUT_KEY_ESCAPE; break;
-        case 'b': usage = INPUT_KEY_BACKSPACE; break;
-        case 'u': usage = INPUT_KEY_UP; break;
-        case 'd': usage = INPUT_KEY_DOWN; break;
-        case 'l': usage = INPUT_KEY_LEFT; break;
-        case 'r': usage = INPUT_KEY_RIGHT; break;
-        default: break;
-        }
-    }
-    if (!usage) usage = key_for(c, &shift);
-    if (!usage) return;
-    if (shift) usb_sim_key(&g_port, INPUT_KEY_LEFT_SHIFT, true);
-    usb_sim_key(&g_port, usage, true);
-    usb_sim_key(&g_port, usage, false);
-    if (shift) usb_sim_key(&g_port, INPUT_KEY_LEFT_SHIFT, false);
-}
-
-/* Once a millisecond is plenty. */
 static void keyboard_poll(void) {
-    static uint32_t last;
     uint32_t now = host_platform_monotonic_ms(NULL);
-    if (now == last) return;
-    last = now;
-    type_next(now);
-    usb_host_poll(&g_usb, now);
+    pretend_keyboard_poll(now, input_leds(&g_input));
     input_poll(&g_input, now);
-    usb_keyboard_leds(&g_keyboard, input_leds(&g_input));
 }
 
 static void usage(void) {
@@ -266,7 +202,7 @@ int main(int argc, char **argv) {
         if (!strcmp(a, "--unplugged")) { unplugged = true; continue; }
         if (!strcmp(a, "--shell"))     { g_shell = true; continue; }
         if (!strncmp(a, "--files=", 8)) { files = a + 8; continue; }
-        if (!strncmp(a, "--type=", 7)) { g_type = a + 7; continue; }
+        if (!strncmp(a, "--type=", 7)) { pretend_keyboard_type(a + 7); continue; }
         if (!strncmp(a, "--dump=", 7)) { dump = a + 7; continue; }
         if (!strncmp(a, "--shot=", 7)) { shot = a + 7; continue; }
         if (a[0] == '-') { usage(); return 2; }
@@ -300,10 +236,10 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    keyboard_init(layout);
-    cfg.keyboard = &g_port;
+    static const UsbKeyboardEvents events = { on_key, on_plugged };
+    input_init(&g_input, layout);
+    cfg.keyboard = pretend_keyboard_init(&events, layout, !unplugged);
     cfg.unplugged = unplugged;
-    if (!unplugged) usb_sim_plug(&g_port, true);
 
     /* The display: a window, or image files. */
     DisplayInfo info = { (uint16_t)width, (uint16_t)height, cfg.format, 0, 1, 1, (uint8_t)letters, cfg.grey };

@@ -7,6 +7,7 @@
 #include "board.h"
 #include "h745.h"
 #include "guests.h"
+#include "lcdlink.h"
 #include "vm_console.h"
 #include "storage/trashfs.h"
 #include "vm/host_platform.h"
@@ -154,26 +155,42 @@ static const char *load(const Guest *g) {
     return NULL;
 }
 
+static const Guest *find(const char *name, const Guest *in, unsigned count) {
+    size_t n = strlen(name);
+    for (unsigned i = 0; i < count; i++)   /* "hello.elf": "hello" will do */
+        if (!strcmp(name, in[i].name) || (!strncmp(name, in[i].name, n) && !strcmp(in[i].name + n, ".elf")))
+            return &in[i];
+    return NULL;
+}
+
 const char *vmhost_start(const char *name) {
     if (!g_ready) return "the VM system isn't running";
     if (!strcmp(name, guest_os_shell.name)) return load(&guest_os_shell);
-    size_t n = strlen(name);
-    for (unsigned i = 0; i < guest_app_count; i++) {
-        const char *app = guest_apps[i].name;      /* "hello.elf": "hello" will do */
-        if (!strcmp(name, app) || (!strncmp(name, app, n) && !strcmp(app + n, ".elf")))
-            return load(&guest_apps[i]);
-    }
-    return "no such guest";
+    const Guest *g = find(name, guest_apps, guest_app_count);
+    if (g) return load(g);
+    g = find(name, guest_drawers, guest_drawer_count);
+    if (!g) return "no such guest";
+    return lcdlink_on() ? load(g) : "it draws on a screen: run it from the PC's viewer (examples/09_display)";
+}
+
+void vmhost_stop(void) {
+    if (!g_ready) return;
+    for (unsigned i = VM_SCHED_MAX_VMS; i--; )     /* a program before the shell that ran it */
+        if (g_sys.vms[i]) (void)vm_system_unload_vm(&g_sys, (uint16_t)i);
+    g_busy = false;
+}
+
+static size_t add_names(char *list, size_t len, size_t size, const Guest *in, unsigned count) {
+    for (unsigned i = 0; i < count && len < size; i++)
+        len += (size_t)snprintf(list + len, size - len, "|%.*s", (int)(strlen(in[i].name) - 4), in[i].name);
+    return len;
 }
 
 const char *vmhost_guests(void) {
-    static char list[160];
-    if (!list[0]) {
-        size_t len = (size_t)snprintf(list, sizeof list, "%s", guest_os_shell.name);
-        for (unsigned i = 0; i < guest_app_count && len < sizeof list; i++)
-            len += (size_t)snprintf(list + len, sizeof list - len, "|%.*s",
-                                    (int)(strlen(guest_apps[i].name) - 4), guest_apps[i].name);
-    }
+    static char list[200];
+    size_t len = (size_t)snprintf(list, sizeof list, "%s", guest_os_shell.name);
+    if (lcdlink_on()) len = add_names(list, len, sizeof list, guest_drawers, guest_drawer_count);
+    add_names(list, len, sizeof list, guest_apps, guest_app_count);
     return list;
 }
 
