@@ -38,8 +38,10 @@
 
 int  hxuu_guest_open(void);            /* 0, or -errno: no screen, or taken. Without
                                         * a keyboard it can still show things */
-int  hxuu_guest_step(void);            /* keys, drawing, a short sleep; 0 once every
-                                        * window is closed */
+int  hxuu_guest_step(void);            /* keys, drawing, and sleep until the next is
+                                        * due, 60 a second; fewer if drawing or the
+                                        * screen takes longer. 0 once every window
+                                        * is closed */
 void hxuu_guest_close(void);
 
 #endif /* MICROGARBAGE_HXUU_GUEST_H */

@@ -112,7 +112,9 @@ void hxuu_picture(hxuu_surface *s, int x, int y, const hxuu_image *im, int ink, 
 
 /* ---- running it ---- */
 
-static int g_keys;                     /* there's an input to read */
+static int      g_keys;                /* there's an input to read */
+static uint32_t g_next;                /* when the next step is due */
+static unsigned g_steps;
 
 static void send(void *ctx, const hxuu_surface *s, const hxuu_box *changed, int count) {
     (void)ctx; (void)s; (void)changed; (void)count;      /* the host knows what changed */
@@ -149,6 +151,7 @@ int hxuu_guest_open(void) {
         hxuu_colors = (hxuu_color_set){ .paper = 255, .ink = 0, .title = 85, .title_ink = 255,
                                         .focus = 0, .focus_ink = 255, .line = 85, .fill = 85 };
     g_keys = input_open() >= 0;
+    g_next = _vm_sys0(SYS_TICKS_NOW);
     return 0;
 }
 
@@ -169,6 +172,9 @@ int hxuu_guest_step(void) {
         }
     }
     if (!hxuu_step()) return 0;
-    _vm_sys1(SYS_SLEEP_TICKS, 10);
+    g_next += 16 + (g_steps++ % 3u != 0);        /* 60 a second: three in 50 ms */
+    uint32_t now = _vm_sys0(SYS_TICKS_NOW);
+    if ((int32_t)(g_next - now) < 0) g_next = now;       /* late: no catching up */
+    _vm_sys1(SYS_SLEEP_UNTIL, g_next);
     return 1;
 }

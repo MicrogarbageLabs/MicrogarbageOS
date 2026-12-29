@@ -67,8 +67,14 @@ HXTEST(hxuui_is_here) { hxtests_skip("needs examples/common/get-hxuui.sh to have
 #define gfx_stamp guest_stamp
 #define input_poll guest_input_poll
 #define MICROGARBAGE_VM_RUNTIME_H          /* its calls are RISC-V's */
-#define SYS_SLEEP_TICKS 1045
-static uint32_t _vm_sys1(uint32_t call, uint32_t a) { (void)call; return a; }
+#define SYS_TICKS_NOW 1043
+#define SYS_SLEEP_UNTIL 1046
+static uint32_t g_clock = 0xFFFFFFF0u;     /* soon round to 0 */
+static uint32_t _vm_sys0(uint32_t call) { (void)call; return g_clock; }
+static uint32_t _vm_sys1(uint32_t call, uint32_t a) {
+    if (call == SYS_SLEEP_UNTIL && (int32_t)(a - g_clock) > 0) g_clock = a;
+    return 0;
+}
 
 /* The header's again, under the new names. */
 int  port_surface_init(hxuu_surface *s, void *pixels, int width, int height, int format);
@@ -258,6 +264,25 @@ static void event(int kind, int key, int mods, int text) {
 }
 static void down(int key) { event(INPUT_DOWN, key, 0, 0); }
 static void type(char c) { event(INPUT_DOWN, 0, 0, c); }
+
+HXTEST(sixty_steps_a_second) {
+    HXREQUIRE_EQ_INT(hxuu_guest_open(), 0);
+    hxuu_show(&form);
+    uint32_t start = g_clock;
+    for (int i = 0; i < 60; i++) {
+        g_clock += 5;                            /* the program's own work */
+        hxuu_guest_step();
+    }
+    HXREQUIRE_EQ_INT(g_clock - start, 1000);
+    g_clock += 500;                              /* held up: the lost steps stay lost */
+    start = g_clock;
+    hxuu_guest_step();
+    HXREQUIRE_EQ_INT(g_clock - start, 0);
+    for (int i = 0; i < 3; i++) hxuu_guest_step();
+    HXREQUIRE_EQ_INT(g_clock - start, 50);
+    hxuu_hide(0);
+    hxuu_guest_close();
+}
 
 HXTEST(keys_reach_the_windows) {
     HXREQUIRE_EQ_INT(hxuu_guest_open(), 0);

@@ -10,6 +10,8 @@
 
 #include "hxuu_guest.h"
 
+#include "vm_runtime.h"
+
 #include <stdio.h>
 
 static void back(void) { hxuu_hide(NULL); }
@@ -71,12 +73,13 @@ HXUU_WINDOW(menu, "Menu",
 static void quit(void) { hxuu_hide(&leave); hxuu_hide(&menu); }
 
 int main(void) {
-    int r = hxuu_guest_open(), steps = 0;
+    int r = hxuu_guest_open();
     if (r < 0) { printf("no display (%d)\n", r); return 1; }
     menu.stay = 1;                               /* Escape doesn't close it: Quit does */
     hxuu_show(&menu);
+    uint32_t start = _vm_sys0(SYS_TICKS_NOW);
     while (hxuu_guest_step())
-        if (++steps % 100 == 0) g_seconds++;     /* about: a step sleeps 10 ms */
+        g_seconds = (int)((_vm_sys0(SYS_TICKS_NOW) - start) / 1000u);
     hxuu_guest_close();
     return 0;
 }

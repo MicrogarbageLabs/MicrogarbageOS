@@ -40,8 +40,11 @@ int main(void) {
 }
 ```
 
-`hxuu_guest_step` passes on the keys, draws what changed, sleeps for 10 ticks
-and returns 1. It returns 0 once no window is open.
+`hxuu_guest_step` passes on the keys, draws what changed, sleeps
+until the next step is due and returns 1. There are 60 steps a second, fewer
+if the program or the screen takes longer, so a program that moves something
+should go by the clock (`SYS_TICKS_NOW`), as `panel.c` does. It returns 0
+once no window is open.
 
 **To build it**, fetch hxuui's release once:
 

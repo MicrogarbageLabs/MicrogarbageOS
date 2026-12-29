@@ -9,6 +9,7 @@
  */
 
 #include "hxuu_guest.h"
+#include "vm_runtime.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -45,14 +46,21 @@ static int wave_at(int phase) {
 }
 
 static void draw_trace(hxuu_surface *s, hxuu_box b) {
-    int mid = b.y + b.h / 2, high = b.h / 2 - 2 - hxuu_scale, last = 0;
+    hxuu_point p[HXUU_MAX_POINTS];
+    int mid = b.y + b.h / 2, high = b.h / 2 - 2 - hxuu_scale, n = 0;
     hxuu_frame(s, b.x, b.y, b.w, b.h, hxuu_colors.line);
     for (int x = b.x + 2; x < b.x + b.w - 2; x += 4) hxuu_pixel(s, x, mid, hxuu_colors.line);
     for (int x = 1; x < b.w - 1; x++) {
         int y = mid - wave_at(x * 4 / hxuu_scale + g_time) * high / 256;
-        for (int k = 0; x > 1 && k < hxuu_scale; k++)         /* as thick as the letters */
-            hxuu_line(s, b.x + x - 1, last + k, b.x + x, y + k, hxuu_colors.ink);
-        last = y;
+        p[n++] = (hxuu_point){ (int16_t)(b.x + x), (int16_t)y };
+        if (n < HXUU_MAX_POINTS && x < b.w - 2) continue;
+        hxuu_point end = p[n - 1];
+        for (int k = 0; k < hxuu_scale; k++) {                /* as thick as the letters */
+            hxuu_poly(s, p, n, HXUU_OPEN, hxuu_colors.ink);
+            for (int i = 0; i < n; i++) p[i].y++;
+        }
+        p[0] = end;                                           /* the next piece goes on from here */
+        n = 1;
     }
 }
 
@@ -129,14 +137,19 @@ HXUU_WINDOW(front, "Signal",
     HXUU_BUTTON("Reset", show_ask, .beside = 1, .enabled = &g_run));
 
 int main(void) {
-    int r = hxuu_guest_open(), steps = 0;
+    int r = hxuu_guest_open();
     if (r < 0) { printf("no display (%d)\n", r); return 1; }
     hxuu_show(&front);
-    while (hxuu_guest_step()) {
+    uint32_t last = _vm_sys0(SYS_TICKS_NOW), second = last, moved = 0;
+    while (hxuu_guest_step()) {                  /* 60 times a second, if the screen can */
+        uint32_t now = _vm_sys0(SYS_TICKS_NOW);
         g_named = g_name[0] != 0;
-        if (++steps % 4) continue;               /* about 25 times a second */
-        if (g_run) g_time += g_speed / 4;
-        if (steps % 100 == 0) {
+        /* By the clock, so a slow screen shows fewer pictures of the same motion. */
+        if (g_run) moved = (moved + (now - last) * (uint32_t)g_speed) % (256u * 160u);
+        g_time = (int)(moved / 160u);            /* at full speed, 2.4 turns a second */
+        last = now;
+        if (now - second >= 1000u) {
+            second = now;
             g_load = (g_load + 7) % 101;
             g_heat = 200 + g_load / 3;
         }

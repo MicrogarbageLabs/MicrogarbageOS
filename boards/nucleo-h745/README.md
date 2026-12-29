@@ -129,11 +129,11 @@ VM (the program, hxuui, and its system calls):
 
 | | 128x64, 1-bit: native + VM | 320x240, 1-bit | 320x240, 8-bit | 320x240, grey |
 |---|---|---|---|---|
-| Left alone | 0 + 0.29% | 0 + 0.30% | 0 + 0.30% | 0 + 0.30% |
-| Arrows in a list, 10 a second | 0.06 + 0.42% | 0.59 + 0.43% | 0.95 + 0.43% | 0.98 + 0.43% |
-| Opening and closing pages, 4 a second | 0.03 + 0.86% | 0.34 + 0.87% | 0.53 + 0.87% | 0.62 + 0.87% |
-| Typing, 10 a second | 0.04 + 0.60% | 0.11 + 0.61% | 0.16 + 0.61% | 0.18 + 0.61% |
-| A moving trace, 24 or 25 frames a second | 0.42 + 1.14% | 3.78 + 2.34% | 4.38 + 2.35% | 4.53 + 2.37% |
+| Left alone | 0 + 0.28% | 0 + 0.28% | 0 + 0.28% | 0 + 0.28% |
+| Arrows in a list, 10 a second | 0.06 + 0.39% | 0.59 + 0.39% | 0.94 + 0.39% | 0.98 + 0.39% |
+| Opening and closing pages, 4 a second | 0.03 + 0.69% | 0.34 + 0.70% | 0.53 + 0.70% | 0.62 + 0.70% |
+| Typing, 10 a second | 0.04 + 0.52% | 0.11 + 0.52% | 0.16 + 0.53% | 0.18 + 0.53% |
+| A moving trace, 60 frames a second | 0.83 + 1.81% | 8.06 + 4.16% | 9.58 + 4.18% | 10.43 + 4.18% |
 
 The 1-bit panel's pixels are made four at a time, from a table; one at a
 time, a whole screen of them took 1615 microseconds. Its letters are
