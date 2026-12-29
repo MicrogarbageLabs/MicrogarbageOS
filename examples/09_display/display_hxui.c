@@ -82,7 +82,7 @@ static void upload(DisplayHxui *w) {
                     gap = w->cfg.paper;
                 } else {
                     c = w->rgb[src[x]];
-                    gap = (c >> 1) & 0x7F7F7F;           /* half as bright */
+                    gap = w->cfg.grey ? w->cfg.paper : (c >> 1) & 0x7F7F7F;     /* half as bright */
                 }
                 put_dot(w, at, row, c, gap);
             }
@@ -111,7 +111,7 @@ static void show(hxu *ui, void *arg) {
         for (unsigned i = 0; i < w->now.count; i++) {
             GfxRect r = w->now.rects[i];
             bits += (uint64_t)(r.x1 - r.x0) * (uint64_t)(r.y1 - r.y0) *
-                    (w->cfg.format == GFX_1BIT ? 1u : 16u) + 88u;
+                    (w->cfg.format == GFX_1BIT ? 1u : w->cfg.grey ? w->cfg.grey : 16u) + 88u;
         }
         w->due = now + bits * 1000u / w->cfg.bus_khz;
     } else {
@@ -233,6 +233,13 @@ static bool present(void *ctx, Display *d, const uint8_t *pixels, uint32_t strid
 static void palette(void *ctx, const uint32_t *rgb) {
     DisplayHxui *w = ctx;
     memcpy(w->rgb, rgb, sizeof w->rgb);
+    if (!w->cfg.grey) return;
+    for (int i = 0; i < 256; i++) {                        /* from the LCD's ink to its paper */
+        uint32_t v = rgb[i] & 255u, c = 0;
+        for (int at = 0; at < 24; at += 8)
+            c |= ((w->cfg.ink >> at & 255u) * (255u - v) + (w->cfg.paper >> at & 255u) * v) / 255u << at;
+        w->rgb[i] = c;
+    }
 }
 
 const DisplayBackend display_hxui = { present, palette, NULL };

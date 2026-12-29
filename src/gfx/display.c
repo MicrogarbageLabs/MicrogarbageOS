@@ -45,7 +45,9 @@ bool display_init(Display *d, const DisplayInfo *info,
     memset(d, 0, sizeof *d);
     if (!gfx_surface_init(&d->surface, buffer0, info->width, info->height, info->format))
         return false;
+    if (info->grey > 8 || (info->grey && info->format != GFX_8BIT)) return false;
     d->info = *info;
+    d->surface.grey = info->grey != 0;
     if (!d->info.align_x) d->info.align_x = 1;
     if (!d->info.align_y) d->info.align_y = 1;
     d->backend = backend;
@@ -216,7 +218,7 @@ DisplayResult display_present(Display *d, unsigned flags) {
 /* ---- colours ---- */
 
 bool display_palette(Display *d, const uint32_t *rgb, unsigned first, unsigned count) {
-    if (first > 256u || count > 256u - first) return false;
+    if (d->info.grey || first > 256u || count > 256u - first) return false;
     for (unsigned i = 0; i < count; i++) d->palette[first + i] = rgb[i] & 0xFFFFFFu;
     if (count) d->new_palette = true;
     return true;
@@ -227,6 +229,13 @@ void display_default_palette(Display *d) {
         0x000000, 0xCD0000, 0x00CD00, 0xCDCD00, 0x0000EE, 0xCD00CD, 0x00CDCD, 0xE5E5E5,
         0x7F7F7F, 0xFF0000, 0x00FF00, 0xFFFF00, 0x5C5CFF, 0xFF00FF, 0x00FFFF, 0xFFFFFF,
     };
+    if (d->info.grey) {
+        unsigned top = (1u << d->info.grey) - 1u;                   /* the lightest */
+        for (unsigned i = 0; i < 256; i++)
+            d->palette[i] = (i * top + 127u) / 255u * 255u / top * 0x010101u;
+        d->new_palette = true;
+        return;
+    }
     memcpy(d->palette, k_sixteen, sizeof k_sixteen);
     for (unsigned i = 0; i < 216; i++) {
         unsigned r = i / 36, g = i / 6 % 6, b = i % 6;

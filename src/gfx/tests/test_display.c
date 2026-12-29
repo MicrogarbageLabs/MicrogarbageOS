@@ -116,7 +116,7 @@ static void finish_copy(Rig *g) {
 static const DisplayBackend k_rig = { rig_present, rig_palette, rig_copy };
 
 static void rig_open(Rig *g, int format, int buffers, unsigned flags, int ax, int ay) {
-    DisplayInfo info = { W, H, (uint8_t)format, (uint8_t)flags, (uint8_t)ax, (uint8_t)ay, 0 };
+    DisplayInfo info = { W, H, (uint8_t)format, (uint8_t)flags, (uint8_t)ax, (uint8_t)ay, 0, 0 };
     memset(g, 0, sizeof *g);
     memset(g->picture, 0x5A, sizeof g->picture);        /* a panel wakes up with rubbish */
     g->scanout = (flags & DISPLAY_SCANOUT) != 0;
@@ -325,13 +325,34 @@ HXTEST(new_colours_send_the_pixels_again_unless_the_panel_looks_them_up) {
     HXCHECK(!display_palette(&g.d, &red, 1, 0xFFFFFFFFu));
 }
 
+HXTEST(a_grey_panel_has_so_many_shades) {
+    static Rig g;
+    DisplayInfo info = { W, H, GFX_8BIT, 0, 1, 1, 0, 2 };
+    uint32_t    red = 0xFF0000;
+    memset(&g, 0, sizeof g);
+    HXREQUIRE(display_init(&g.d, &info, &k_rig, &g, g.buf[0], g.buf[1]));
+    HXCHECK(g.d.surface.grey);
+    HXCHECK(!display_palette(&g.d, &red, 1, 1));
+    for (int i = 0; i < 256; i++) {
+        uint32_t want = i < 43 ? 0 : i < 128 ? 0x555555 : i < 213 ? 0xAAAAAA : 0xFFFFFF;
+        HXREQUIRE_EQ_INT((int)want, (int)g.d.palette[i]);
+    }
+    HXREQUIRE(display_reset(&g.d));
+    HXCHECK_EQ_INT(0x555555, (int)g.d.palette[85]);
+    info.format = GFX_1BIT;
+    HXCHECK(!display_init(&g.d, &info, &k_rig, &g, g.buf[0], g.buf[1]));
+    info.format = GFX_8BIT;
+    info.grey = 9;
+    HXCHECK(!display_init(&g.d, &info, &k_rig, &g, g.buf[0], g.buf[1]));
+}
+
 HXTEST(the_dump_writes_what_was_drawn) {
     static uint8_t buf[GFX_BYTES(9, 5, 1)], panel[GFX_BYTES(9, 5, 1)];
     char prefix[300], path[320];
     snprintf(prefix, sizeof prefix, "%s/frame", hxtests_dir());
     DisplayDump  p = { .prefix = prefix, .panel = panel, .width = 9, .height = 5,
                        .format = 1, .paper = 0x102030, .ink = 0xFFEEDD };
-    DisplayInfo  info = { 9, 5, 1, 0, 0, 0, 0 };
+    DisplayInfo  info = { 9, 5, 1, 0, 0, 0, 0, 0 };
     Display      d;
     HXREQUIRE(display_init(&d, &info, &display_dump, &p, buf, NULL));
     gfx_pixel(display_draw(&d), 8, 1, 1);

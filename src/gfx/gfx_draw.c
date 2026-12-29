@@ -116,6 +116,15 @@ static void put(GfxSurface *s, int x, int y, uint8_t color) {
     }
 }
 
+/* `cover` 255ths of the way from what a grey surface has to `color`. */
+static uint8_t mix(uint8_t from, uint8_t color, unsigned cover) {
+    return (uint8_t)((from * (255u - cover) + color * cover + 127u) / 255u);
+}
+
+static bool in_clip(const GfxSurface *s, int x, int y) {
+    return x >= s->clip.x0 && x < s->clip.x1 && y >= s->clip.y0 && y < s->clip.y1;
+}
+
 /* ---- pixels, rectangles, patterns ---- */
 
 void gfx_pixel(GfxSurface *s, int x, int y, uint8_t color) {
@@ -189,12 +198,49 @@ void gfx_pattern(GfxSurface *s, int x, int y, int w, int h,
 /* Marked in pieces this long, so a diagonal doesn't mark a big square. */
 #define LINE_PIECE 32
 
+/* On a grey surface, each step along the longer axis (a) is shared by the two
+ * pixels the line passes between, by how near it is to each. */
+static void line_grey(GfxSurface *s, int x0, int y0, int x1, int y1, uint8_t color) {
+    bool steep = abs_i(y1 - y0) > abs_i(x1 - x0);
+    int a0 = steep ? y0 : x0, b0 = steep ? x0 : y0;
+    int da = steep ? y1 - y0 : x1 - x0, db = steep ? x1 - x0 : y1 - y0;
+    int n = abs_i(da), sa = da < 0 ? -1 : 1, sb = db < 0 ? -1 : 1;
+    int alo = steep ? s->clip.y0 : s->clip.x0, ahi = steep ? s->clip.y1 : s->clip.x1;
+    int i    = max_i(0, sa > 0 ? alo - a0 : a0 - (ahi - 1));
+    int last = min_i(n, sa > 0 ? ahi - 1 - a0 : a0 - alo);
+    if (alo >= ahi || i > last) return;
+
+    int64_t step = ((int64_t)abs_i(db) << 32) / n;         /* of b, in 2^-32 pixels */
+    int     from = i, pb = 0;                              /* where this piece began */
+    s->cost += 2u * (uint32_t)(last - i) + 2u;
+    for (; i <= last; i++) {
+        int at = sb * (int)((i * step + (1 << 23)) >> 24); /* in 256ths */
+        int b = b0 + (at >> 8), a = a0 + sa * i;
+        for (int k = 0; k < 2; k++) {
+            unsigned part = k ? (unsigned)at & 255u : 256u - ((unsigned)at & 255u);
+            int x = steep ? b + k : a, y = steep ? a : b + k;
+            if (!part || !in_clip(s, x, y)) continue;
+            uint8_t *p = row_at(s, y) + x;
+            *p = mix(*p, color, part > 255u ? 255u : part);
+        }
+        if (i == from) pb = b;
+        if (i == last || i - from == LINE_PIECE - 1) {
+            int pa = a0 + sa * from;
+            int ax = min_i(pa, a), ay = max_i(pa, a) + 1, bx = min_i(pb, b), by = max_i(pb, b) + 2;
+            if (steep) mark(s, bx, ax, by, ay);
+            else       mark(s, ax, bx, ay, by);
+            from = i + 1;
+        }
+    }
+}
+
 void gfx_line(GfxSurface *s, int x0, int y0, int x1, int y1, uint8_t color) {
     if (y0 == y1 || x0 == x1) {
         gfx_fill(s, min_i(x0, x1), min_i(y0, y1),
                  abs_i(x1 - x0) + 1, abs_i(y1 - y0) + 1, color);
         return;
     }
+    if (s->grey) { line_grey(s, x0, y0, x1, y1, color); return; }
     /* Step i along the longer axis (a), from 0 to n; the other (b) has
      * then moved by i * m / n, rounded. The steps outside the clip
      * rectangle's a are skipped, not walked. */
@@ -237,6 +283,77 @@ void gfx_line(GfxSurface *s, int x0, int y0, int x1, int y1, uint8_t color) {
 
 /* ---- round corners and ellipses ---- */
 
+/* The same on a grey surface: each pixel gets the part of it that's inside.
+ * A pixel is 16 units each way, and a row of them is measured along 8 lines. */
+#define UNIT  16
+#define LINES 8
+
+/* Rounded down; v is up to 16 radii of UNITs, squared. */
+static int64_t root(int64_t v) {
+    int64_t r = 0;
+    for (int64_t bit = (GFX_MAX_RADIUS + 1) * UNIT * 16; bit; bit >>= 1)
+        if ((r + bit) * (r + bit) <= v) r += bit;
+    return r;
+}
+
+/* In units: a box with corners of radii rx and ry. */
+typedef struct { int x0, y0, x1, y1, rx, ry; } Rounded;
+
+/* Where it begins and ends on each of row y's lines; both 0 where it isn't. */
+static void row_ends(const Rounded *b, int y, int from[LINES], int to[LINES]) {
+    for (int k = 0; k < LINES; k++) {
+        int at = y * UNIT + (2 * k + 1) * UNIT / (2 * LINES), in = 0;
+        int out = max_i(b->y0 + b->ry - at, at - (b->y1 - b->ry));     /* into a corner's rows */
+        from[k] = to[k] = 0;
+        if (at < b->y0 || at >= b->y1 || b->x0 >= b->x1) continue;
+        if (out > 0 && b->ry)
+            in = b->rx - (int)((b->rx * root(((int64_t)b->ry * b->ry - (int64_t)out * out) * 256) / b->ry + 8) / 16);
+        from[k] = b->x0 + in;
+        to[k] = b->x1 - in;
+    }
+}
+
+/* How much of pixel x those lines cover: of UNIT * LINES. */
+static int covered(int x, const int from[LINES], const int to[LINES]) {
+    int sum = 0;
+    for (int k = 0; k < LINES; k++)
+        sum += max_i(0, min_i(to[k], (x + 1) * UNIT) - max_i(from[k], x * UNIT));
+    return sum;
+}
+
+static void rounded_grey(GfxSurface *s, int x, int y, int w, int h, int rx, int ry,
+                         uint8_t color, bool filled) {
+    bool square = !rx || !ry;
+    Rounded o = { x * UNIT, y * UNIT, (x + w) * UNIT, (y + h) * UNIT,
+                  square ? 0 : rx * UNIT + UNIT / 2, square ? 0 : ry * UNIT + UNIT / 2 };
+    Rounded i = { o.x0 + UNIT, o.y0 + UNIT, o.x1 - UNIT, o.y1 - UNIT,
+                  max_i(0, o.rx - UNIT), max_i(0, o.ry - UNIT) };
+    int last = min_i(y + h, s->clip.y1);
+    for (int r = max_i(y, s->clip.y0); r < last; r++) {
+        int from[LINES], to[LINES], from2[LINES] = { 0 }, to2[LINES] = { 0 };
+        row_ends(&o, r, from, to);
+        if (!filled) row_ends(&i, r, from2, to2);
+        /* The middle, all inside or all in the hole, isn't worked out. */
+        const int *l = filled ? from : from2, *e = filled ? to : to2;
+        int m0 = l[0], m1 = e[0];
+        for (int k = 1; k < LINES; k++) { m0 = max_i(m0, l[k]); m1 = min_i(m1, e[k]); }
+        m0 = (m0 + UNIT - 1) / UNIT;
+        m1 = m1 / UNIT;
+        if (m0 < x || m1 <= m0) m0 = m1 = x + w;
+        uint8_t *row = row_at(s, r);
+        for (int c = max_i(x, s->clip.x0); c < min_i(x + w, s->clip.x1); c++) {
+            if (c >= m0 && c < m1) {
+                if (filled) span(s, r, c, m1, color);
+                c = m1 - 1;
+                continue;
+            }
+            int cover = covered(c, from, to) - (filled ? 0 : covered(c, from2, to2));
+            if (cover > 0) row[c] = mix(row[c], color, (unsigned)cover * 255u / (UNIT * LINES));
+            s->cost += 4u;
+        }
+    }
+}
+
 /* A box whose corners are quarter ellipses of radii rx, ry. An ellipse is
  * the box that is all corners. The corners' width on the row dy from their
  * centre is the largest hx with (hx/a)^2 + (dy/b)^2 <= 1, a = rx + 1/2 and
@@ -252,6 +369,7 @@ static void rounded(GfxSurface *s, int x, int y, int w, int h, int rx, int ry,
         mark(s, x, y + ry, x + 1, y + h - ry);
         mark(s, x + w - 1, y + ry, x + w, y + h - ry);
     }
+    if (s->grey) { rounded_grey(s, x, y, w, h, rx, ry, color, filled); return; }
 
     int64_t a2 = (int64_t)(2 * rx + 1) * (2 * rx + 1);
     int64_t b2 = (int64_t)(2 * ry + 1) * (2 * ry + 1);
@@ -414,12 +532,18 @@ static void smooth(const uint8_t g[GFX_FONT_HEIGHT], uint16_t rows[2 * GFX_FONT_
     }
 }
 
-/* A glyph on a 1-bit surface, a pixel a bit: rows of up to 16, the leftmost in
- * the high bit. A row covers three bytes at most. */
-static void letter_1bit(GfxSurface *s, int x, int y, const uint16_t *bits, int rows, uint8_t color) {
-    unsigned show = 0xFFFFu, sh = (unsigned)x & 7u;        /* the columns in the clip rectangle */
+/* The columns of a glyph at x that are in the clip rectangle, as the bits of
+ * its rows: up to 16 pixels, the leftmost in the high bit. */
+static unsigned columns_in(const GfxSurface *s, int x) {
+    unsigned show = 0xFFFFu;
     if (s->clip.x0 > x) show &= 0xFFFFu >> (s->clip.x0 - x);
     if (s->clip.x1 < x + 16) show &= 0xFFFFu << (x + 16 - s->clip.x1);
+    return show;
+}
+
+/* A glyph on a 1-bit surface, a pixel a bit. A row covers three bytes at most. */
+static void letter_1bit(GfxSurface *s, int x, int y, const uint16_t *bits, int rows, uint8_t color) {
+    unsigned show = columns_in(s, x), sh = (unsigned)x & 7u;
     int r = max_i(0, s->clip.y0 - y), last = min_i(rows, s->clip.y1 - y);
     if (r >= last) return;
     uint8_t *d = row_at(s, y + r);
@@ -435,6 +559,147 @@ static void letter_1bit(GfxSurface *s, int x, int y, const uint16_t *bits, int r
         if (m) d[b + 2] = (uint8_t)((d[b + 2] & ~m) | (ink & m));
     }
     s->cost += (uint32_t)rows;
+}
+
+/* Four bits of a glyph's row as four 8-bit pixels: FF where there is ink. */
+#define INK(b) ((b) ? 0xFF : 0)
+#define FOUR(b) { INK((b) & 8), INK((b) & 4), INK((b) & 2), INK((b) & 1) }
+static const uint8_t FOUR_PIXELS[16][4] = {
+    FOUR(0), FOUR(1), FOUR(2),  FOUR(3),  FOUR(4),  FOUR(5),  FOUR(6),  FOUR(7),
+    FOUR(8), FOUR(9), FOUR(10), FOUR(11), FOUR(12), FOUR(13), FOUR(14), FOUR(15),
+};
+
+/* A glyph on an 8-bit surface, a pixel a bit, four pixels at a time. Pixels
+ * without ink are written back as they were, up to `wide` (8 or 16) from x,
+ * so all of those have to be on the surface. */
+static void letter_8bit(GfxSurface *s, int x, int y, const uint16_t *bits, int rows, int wide, uint8_t color) {
+    unsigned show = columns_in(s, x);
+    int r = max_i(0, s->clip.y0 - y), last = min_i(rows, s->clip.y1 - y);
+    if (r >= last) return;
+    uint8_t *d = row_at(s, y + r) + x;
+    uint32_t ink = color * 0x01010101u;
+    for (; r < last; r++, d += s->stride) {
+        unsigned v = bits[r] & show;
+        for (uint8_t *at = d; v; v = v << 4 & 0xFFFFu, at += 4) {
+            uint32_t m, old;
+            if (!(v >> 12)) continue;
+            memcpy(&m, FOUR_PIXELS[v >> 12], 4);
+            memcpy(&old, at, 4);
+            old ^= (old ^ ink) & m;
+            memcpy(at, &old, 4);
+        }
+    }
+    s->cost += (uint32_t)(rows * wide) / 8u;
+}
+
+/* On a grey surface a letter is smoothed three times over, to 64 by 64, and
+ * each pixel gets the part of it that's ink. Here a row is a word, its leftmost
+ * pixel the highest bit in use. */
+#define TO_LEFT(row)  ((row) >> 1)
+#define TO_RIGHT(row) ((row) << 1)
+
+/* The bits of v, 32 at most, with room between them. */
+static uint64_t apart(uint64_t v) {
+    v = (v | v << 16) & 0x0000FFFF0000FFFFu;
+    v = (v | v << 8) & 0x00FF00FF00FF00FFu;
+    v = (v | v << 4) & 0x0F0F0F0F0F0F0F0Fu;
+    v = (v | v << 2) & 0x3333333333333333u;
+    return (v | v << 1) & 0x5555555555555555u;
+}
+
+/* n by n pixels to twice that, in place. */
+static void finer(uint64_t *rows, int n) {
+    uint64_t all = ((uint64_t)1 << n) - 1, below = 0;
+    for (int r = n - 1; r >= 0; r--) {                     /* upwards: nothing is overwritten unread */
+        uint64_t p = rows[r], above = r ? rows[r - 1] : 0;
+        for (int half = 0; half < 2; half++) {
+            uint64_t v = half ? below : above, v2 = half ? above : below, left, right;
+            QUARTER(left, p, v, v2, TO_LEFT, TO_RIGHT);
+            QUARTER(right, p, v, v2, TO_RIGHT, TO_LEFT);
+            rows[2 * r + half] = apart(left & all) << 1 | apart(right & all);
+        }
+        below = p;
+    }
+}
+
+/* Row r of a letter at `scale`, from its 64 by 64: the ink in each of `wide`
+ * pixels, of 255. */
+static void cover_row(const uint64_t fine[64], int r, int scale, int wide, uint8_t *to) {
+    for (int c = 0; c < wide; c++) {
+        unsigned ink = 0;                                  /* of 4 by 4 places in the pixel */
+        for (int i = 0; i < 4; i++)
+            for (int j = 0; j < 4; j++)
+                ink += fine[(8 * r + 2 * i + 1) / scale] >> (63 - (8 * c + 2 * j + 1) / scale) & 1u;
+        to[c] = (uint8_t)(ink * 255u / 16u);
+    }
+}
+
+/* n pixels, `color` over what's there by how much ink each has. Most are all
+ * ink or none, and go four at a time. */
+static void ink_row(uint8_t *to, const uint8_t *cover, int n, uint8_t color) {
+    for (; n >= 4; n -= 4, to += 4, cover += 4) {
+        uint32_t m, old;
+        memcpy(&m, cover, 4);
+        if (!m) continue;
+        if (m == (m & 0x01010101u) * 255u) {
+            memcpy(&old, to, 4);
+            old ^= (old ^ color * 0x01010101u) & m;
+            memcpy(to, &old, 4);
+        } else {
+            for (int i = 0; i < 4; i++) to[i] = mix(to[i], color, cover[i]);
+        }
+    }
+    for (; n > 0; n--, to++, cover++) *to = mix(*to, color, *cover);
+}
+
+void gfx_glyphs_init(GfxGlyphs *g, void *mem, uint32_t bytes) {
+    memset(g, 0, sizeof *g);
+    g->cells = mem;
+    g->bytes = bytes;
+    g->round = 2;                                          /* so an empty slot is out of date */
+}
+
+/* A letter's cells, `bytes` of them, if there's room for any: *made says
+ * whether they're there already. What was put in this round is before `at`, and
+ * what is left of the last one from there on. */
+static uint8_t *glyph_cells(GfxGlyphs *g, unsigned c, int font, int scale, uint32_t bytes, bool *made) {
+    if (!g || bytes > g->bytes) return NULL;
+    uint16_t key = (uint16_t)((unsigned)scale << 9 | (unsigned)font << 8 | c);
+    unsigned n = (c + 128u * (unsigned)font + 61u * (unsigned)scale) % GFX_GLYPH_SLOTS;
+    *made = g->slot[n].key == key && (g->slot[n].round == g->round ||
+                                      (g->slot[n].round == g->round - 1u && g->slot[n].at >= g->at));
+    if (!*made) {
+        if (bytes > g->bytes - g->at) { g->at = 0; g->round++; }
+        g->slot[n].key = key;
+        g->slot[n].round = g->round;
+        g->slot[n].at = g->at;
+        g->at += bytes;
+    }
+    return g->cells + g->slot[n].at;
+}
+
+static void letter_grey(GfxSurface *s, int x, int y, unsigned ch, int font, int scale, uint8_t color) {
+    int w;
+    const uint8_t *g = gfx_font_glyph(font, (unsigned char)ch, &w);
+    int  size = 8 * scale, wide = (min_i(w, 8) * scale + 3) & ~3;
+    bool made = false;
+    uint8_t *cells = glyph_cells(s->glyphs, ch, font, scale, (uint32_t)(wide * size), &made);
+    uint64_t fine[64];
+    if (!made) {
+        for (int r = 0; r < GFX_FONT_HEIGHT; r++) fine[r] = g[r];
+        for (int n = 8; n < 64; n *= 2) finer(fine, n);
+        for (int r = 0; cells && r < size; r++) cover_row(fine, r, scale, wide, cells + r * wide);
+        s->cost += (uint32_t)(size * size);
+    }
+    int c0 = max_i(0, s->clip.x0 - x), c1 = min_i(wide, s->clip.x1 - x);
+    int r1 = min_i(size, s->clip.y1 - y);
+    for (int r = max_i(0, s->clip.y0 - y); r < r1; r++) {
+        uint8_t one[8 * GFX_MAX_SCALE];
+        const uint8_t *cover = cells ? cells + r * wide : one;
+        if (!cells) cover_row(fine, r, scale, wide, one);
+        ink_row(row_at(s, y + r) + x + c0, cover + c0, c1 - c0, color);
+    }
+    s->cost += (uint32_t)(size * size) / 8u;
 }
 
 int gfx_text(GfxSurface *s, int x, int y, const char *text, unsigned count,
@@ -455,11 +720,19 @@ int gfx_text(GfxSurface *s, int x, int y, const char *text, unsigned count,
         int w;
         const uint8_t *g = gfx_font_glyph(font, (unsigned char)text[i], &w);
         if (x < s->clip.x1 && x + w * scale > s->clip.x0) {
+            if (s->grey && scale > 1) {
+                letter_grey(s, x, y, (unsigned char)text[i], font, scale, fg);
+                x += w * scale;
+                continue;
+            }
             uint16_t big[2 * GFX_FONT_HEIGHT];
             if (fine) smooth(g, big);
             else for (int r = 0; r < rows; r++) big[r] = (uint16_t)(g[r] << 8);
-            if (dot == 1 && s->format == GFX_1BIT) {
-                letter_1bit(s, x, y, big, rows, fg);
+            int wide = fine ? 16 : 8;
+            bool small = dot == 1 && (s->format == GFX_1BIT || (x >= 0 && x + wide <= s->width));
+            if (small) {
+                if (s->format == GFX_1BIT) letter_1bit(s, x, y, big, rows, fg);
+                else                       letter_8bit(s, x, y, big, rows, wide, fg);
                 x += w * scale;
                 continue;
             }

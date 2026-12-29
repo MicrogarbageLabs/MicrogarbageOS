@@ -128,7 +128,7 @@ HXTEST(typed_on_a_usb_keyboard_and_shown_by_a_guest) {
     size_t size = fread(elf, 1, sizeof elf, f);
     fclose(f);
 
-    DisplayInfo    info = { 128, 64, GFX_1BIT, 0, 1, 1, 0 };
+    DisplayInfo    info = { 128, 64, GFX_1BIT, 0, 1, 1, 0, 0 };
     DisplayDump    dump = { .panel = panel, .width = 128, .height = 64, .format = GFX_1BIT };
     VmSystemConfig cfg = {
         .shared_storage = g_shared, .shared_storage_size = sizeof g_shared,

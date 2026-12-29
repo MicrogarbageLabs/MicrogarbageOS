@@ -80,6 +80,7 @@ static void random_op(GfxSurface *s, uint32_t seed) {
     int x = between(-30, W + 10), y = between(-30, H + 10);
     int w = between(-2, 60), h = between(-2, 50);
     uint8_t c = (uint8_t)(rnd() & 1), c2 = (uint8_t)(rnd() & 1);
+    if (s->grey) { c = (uint8_t)rnd(); c2 = (uint8_t)rnd(); }
     if (rnd() % 16 == 0) { x *= 400; w *= 400; }          /* far out */
     switch (rnd() % 14) {
     case 0: gfx_fill(s, x, y, w, h, c); break;
@@ -359,6 +360,172 @@ HXTEST(a_glyph_is_its_drawing) {
             HXCHECK_EQ_INT(k_a[y][x] == '#' ? 7 : 3, gfx_get(&t.s, 1 + x, 2 + y));
         HXCHECK_EQ_INT(3, gfx_get(&t.s, 6, 2 + y));     /* the gap, opaque */
         HXCHECK_EQ_INT(0, gfx_get(&t.s, 7, 2 + y));
+    }
+}
+
+/* On a surface with memory of its own, so that a sanitizer sees any read or
+ * write past either end, even one that puts back what was there. */
+HXTEST(letters_over_the_edges_stay_in_the_buffer) {
+    enum { WIDE = 20, HIGH = 16 };
+    for (int format = 1; format <= 8; format += 7)
+        for (int scale = 1; scale <= 2; scale++)
+            for (int x = -17; x <= WIDE; x++) {
+                size_t  bytes = GFX_BYTES(WIDE, HIGH, format);
+                uint8_t *pixels = calloc(1, bytes);
+                GfxSurface s;
+                HXREQUIRE(pixels && gfx_surface_init(&s, pixels, WIDE, HIGH, (unsigned)format));
+                gfx_text(&s, x, 0, "#", 1, GFX_FONT_MONO, scale, 1, 0, false);
+                gfx_text(&s, x, HIGH - 8 * scale, "g", 1, GFX_FONT_MONO, scale, 1, 0, false);
+                free(pixels);
+            }
+}
+
+/* ---- grey ---- */
+
+static void grey_init(Screen *t) {
+    screen_init(t, 8);
+    t->s.grey = true;
+}
+
+HXTEST(grey_is_clipped_and_marked_too) {
+    static Screen full, clipped, before;
+    for (unsigned i = 0; i < sizeof g_image; i++) g_image[i] = (uint8_t)rnd();
+    grey_init(&full);
+    for (int round = 0; round < 10000; round++) {
+        if (round % 50 == 0) noise(&full);
+        before = clipped = full;
+        before.s.pixels = before.mem + 16;
+        clipped.s.pixels = clipped.mem + 16;
+        clipped.s.dirty = &clipped.dirty;
+        clipped.dirty.count = 0;
+        gfx_clip(&clipped.s, between(-10, W), between(-10, H), between(0, 60), between(0, 40));
+        GfxRect  clip = clipped.s.clip;
+        uint32_t seed = rnd() | 1u;
+        random_op(&full.s, seed);
+        random_op(&clipped.s, seed);
+        HXREQUIRE(guards_ok(&full) && guards_ok(&clipped));
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++) {
+                uint8_t was = gfx_get(&before.s, x, y), got = gfx_get(&clipped.s, x, y);
+                uint8_t want = in_rect(clip, x, y) ? gfx_get(&full.s, x, y) : was;
+                if (got != want || (got != was && !in_dirty(&clipped.dirty, x, y)))
+                    HXFAIL("seed %u at %d,%d: was %d, %d and not %d", seed, x, y, was, got, want);
+            }
+    }
+}
+
+/* How much of pixel (x, y) is in a box with round corners, from (0, 0). */
+static double part_in(int x, int y, double w, double h, double rx, double ry) {
+    enum { N = 24 };
+    int in = 0;
+    for (int i = 0; i < N * N; i++) {
+        double px = x + (i % N + 0.5) / N, py = y + (i / N + 0.5) / N;
+        if (px < 0 || py < 0 || px > w || py > h) continue;
+        double dx = px < rx ? rx - px : px > w - rx ? px - (w - rx) : 0;
+        double dy = py < ry ? ry - py : py > h - ry ? py - (h - ry) : 0;
+        in += dx == 0 || dy == 0 || dx * dx / (rx * rx) + dy * dy / (ry * ry) <= 1;
+    }
+    return (double)in / (N * N);
+}
+
+HXTEST(grey_edges_are_how_much_of_the_pixel_is_inside) {
+    static Screen f, o;
+    for (int round = 0; round < 300; round++) {
+        bool oval = round & 1;
+        int  rx = between(1, 15), ry = oval ? between(1, 15) : rx;
+        int  w = 2 * rx + 1 + (oval ? 0 : between(0, 20)), h = 2 * ry + 1 + (oval ? 0 : between(0, 6));
+        grey_init(&f);
+        grey_init(&o);
+        if (oval) {
+            gfx_ellipse_fill(&f.s, 3 + rx, 2 + ry, rx, ry, 255);
+            gfx_ellipse(&o.s, 3 + rx, 2 + ry, rx, ry, 255);
+        } else {
+            gfx_round_fill(&f.s, 3, 2, w, h, rx, 255);
+            gfx_round(&o.s, 3, 2, w, h, rx, 255);
+        }
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++) {
+                double in = 0, hole = 0;
+                if (x >= 3 && x < 3 + w && y >= 2 && y < 2 + h) {
+                    in = part_in(x - 3, y - 2, w, h, rx + 0.5, ry + 0.5);
+                    hole = part_in(x - 4, y - 3, w - 2, h - 2, rx - 0.5, ry - 0.5);
+                }
+                double df = gfx_get(&f.s, x, y) - 255 * in, dn = gfx_get(&o.s, x, y) - 255 * (in - hole);
+                if (df > 18 || df < -18 || dn > 26 || dn < -26)
+                    HXFAIL("%d by %d, radii %d and %d, at %d,%d: %.0f and %.0f out", w, h, rx, ry, x - 3, y - 2, df, dn);
+            }
+    }
+}
+
+HXTEST(a_grey_line_is_shared_by_the_pixels_beside_it) {
+    static Screen t;
+    for (int round = 0; round < 2000; round++) {
+        int x0 = 5, x1 = between(20, W - 5), y0 = between(2, H - 3), y1 = between(2, H - 3);
+        if (y0 == y1 || abs(y1 - y0) > x1 - x0) continue;
+        grey_init(&t);
+        if (rnd() & 1) gfx_line(&t.s, x0, y0, x1, y1, 255);
+        else           gfx_line(&t.s, x1, y1, x0, y0, 255);
+        for (int x = x0; x <= x1; x++) {
+            int sum = 0, at = 0;
+            for (int y = 0; y < H; y++) { sum += gfx_get(&t.s, x, y); at += y * gfx_get(&t.s, x, y); }
+            double off = at / 255.0 - (y0 + (double)(y1 - y0) * (x - x0) / (x1 - x0));
+            if (abs(sum - 255) > 1 || off > 0.2 || off < -0.2) HXFAIL("%d,%d to %d,%d at %d: %d, %.2f off", x0, y0, x1, y1, x, sum, off);
+        }
+        HXCHECK_EQ_INT(0, gfx_get(&t.s, x0 - 1, y0));
+        HXCHECK_EQ_INT(0, gfx_get(&t.s, x1 + 1, y1));
+    }
+}
+
+HXTEST(grey_letters_have_grey_only_where_they_bend) {
+    static Screen t, one;
+    for (int c = 33; c < 127; c++)
+        for (int scale = 1; scale <= 4; scale++) {
+            char s[1] = { (char)c };
+            int  grey = 0;
+            long is = 0, was = 0;
+            grey_init(&t);
+            screen_init(&one, 8);
+            gfx_text(&t.s, 1, 1, s, 1, GFX_FONT_MONO, scale, 255, 0, false);
+            gfx_text(&one.s, 1, 1, s, 1, GFX_FONT_MONO, scale, 255, 0, false);
+            for (int y = 0; y < H; y++)
+                for (int x = 0; x < W; x++) {
+                    int v = gfx_get(&t.s, x, y);
+                    grey += v != 0 && v != 255;
+                    is += v;
+                    was += gfx_get(&one.s, x, y);
+                }
+            if (scale == 1) HXREQUIRE_EQ_INT(0, grey);
+            if (scale != 3 && strchr("+-_.:|[]EFHILT", c)) HXREQUIRE_EQ_INT(0, grey);
+            if (scale > 1 && strchr("OSXacdeos0689/", c)) HXREQUIRE(grey > 0);
+            /* A thin diagonal loses a little in being smoothed. */
+            if (is * 100 < was * 75 || is * 100 > was * 115) HXFAIL("'%c' times %d: %ld ink, not %ld", c, scale, is, was);
+        }
+}
+
+HXTEST(kept_letters_are_the_same_as_new_ones) {
+    static Screen t, kept;
+    static uint32_t cells[2 + 700 + 2];               /* bytes for some dozen letters, and guards */
+    static GfxGlyphs glyphs;
+    for (int round = 0; round < 6000; round++) {
+        if (round % 1000 == 0) {
+            memset(cells, 0xA5, sizeof cells);
+            grey_init(&t);
+            grey_init(&kept);
+            /* From next to none to plenty: always starting over, or hardly ever. */
+            gfx_glyphs_init(&glyphs, cells + 2, 4u * (uint32_t)(round / 1000 * 140));
+            kept.s.glyphs = &glyphs;
+        }
+        char    s[6];
+        int     x = between(-40, W), y = between(-30, H), font = between(0, 1), scale = between(1, 6);
+        uint8_t c = (uint8_t)rnd();
+        for (int i = 0; i < 6; i++) s[i] = (char)(rnd() & 7 ? 'a' + rnd() % 5 : rnd());
+        if (rnd() & 1) scale = 2;
+        gfx_clip(&t.s, between(-10, W), between(-10, H), between(0, 80), between(0, 60));
+        kept.s.clip = t.s.clip;
+        gfx_text(&t.s, x, y, s, 6, font, scale, c, 0, false);
+        gfx_text(&kept.s, x, y, s, 6, font, scale, c, 0, false);
+        HXREQUIRE(!memcmp(t.mem, kept.mem, sizeof t.mem));
+        HXREQUIRE(cells[1] == 0xA5A5A5A5u && cells[2 + glyphs.bytes / 4] == 0xA5A5A5A5u);
     }
 }
 

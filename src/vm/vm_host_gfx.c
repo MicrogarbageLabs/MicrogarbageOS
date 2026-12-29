@@ -59,6 +59,7 @@ static void handle_open(VmCpu *cpu, void *system) {
         .format  = g_display->info.format,
         .buffers = g_display->buffer[1] ? 2 : 1,
         .scale   = g_display->info.scale,
+        .grey    = g_display->info.grey,
     };
     memcpy(out, &info, sizeof info);
     g_owner = cpu->vm_id;
@@ -106,7 +107,7 @@ static void handle_palette(VmCpu *cpu, void *system) {
     uint32_t addr = cpu->regs[VM_REG_A0], first = cpu->regs[VM_REG_A1];
     uint32_t count = cpu->regs[VM_REG_A2], rgb[256];
     if (!owns(cpu)) return;
-    if (g_display->info.format != GFX_8BIT || first > 256u || count > 256u - first) {
+    if (g_display->info.format != GFX_8BIT || g_display->info.grey || first > 256u || count > 256u - first) {
         ret(cpu, -VM_EINVAL);
         return;
     }

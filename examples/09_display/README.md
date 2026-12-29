@@ -48,6 +48,7 @@ Any other `--size` works, from about 128x64. See `docs/terminal.md`.
 | Option | |
 |---|---|
 | `--size=WxH`, `--color` | the screen; 128x64 and 1-bit unless given |
+| `--grey=BITS` | shades of grey instead: 2 bits is 4 shades, 4 is 16. Lines, curves and letters get smooth edges |
 | `--scale=N`, `--no-dots` | window pixels a dot, and the gap between them |
 | `--buffers=1` | one buffer instead of two |
 | `--bus=KHZ` | takes as long as a panel on a serial bus that fast |

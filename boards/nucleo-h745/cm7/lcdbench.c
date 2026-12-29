@@ -1,6 +1,6 @@
 /* ============================================================
- *  lcdbench.c — see lcdbench.h. Three screens: 128x64 in 1 bit, and
- *  320x240 in 1 and 8. For each,
+ *  lcdbench.c — see lcdbench.h. Four screens: 128x64 in 1 bit, and
+ *  320x240 in 1, in 8 and in grey. For each,
  *
  *    - updates of a set size, drawn natively: what drawing, finding
  *      what changed, copying it to the other buffer, and making the
@@ -127,17 +127,23 @@ static const DisplayBackend k_colour = { colour_present, colour_palette, NULL };
 
 enum { BUFFER = GFX_BYTES(320, 240, GFX_8BIT) };
 static uint8_t g_pixels[2][BUFFER] __attribute__((section(".axibss"), aligned(32)));
+static uint8_t g_letters[8 * 1024] __attribute__((section(".axibss"), aligned(32)));   /* grey ones, kept */
+static GfxGlyphs g_glyphs;
 static Display g_display;
 static Input   g_input;
 
-static bool open_display(bool colour_panel, unsigned format) {
+static bool open_display(bool colour_panel, unsigned format, unsigned grey) {
     DisplayInfo info = { .width = 128, .height = 64, .format = GFX_1BIT, .align_x = 8, .align_y = 1 };
     if (colour_panel) {
         if (!st7789_init(&g_panel, &k_bus, NULL, 1, format, g_work, sizeof g_work)) return false;
         st7789_info(&g_panel, &info);
+        info.grey = (uint8_t)grey;
     }
-    return display_init(&g_display, &info, colour_panel ? &k_colour : &k_rows, &g_panel,
-                        g_pixels[0], g_pixels[1]);
+    if (!display_init(&g_display, &info, colour_panel ? &k_colour : &k_rows, &g_panel,
+                      g_pixels[0], g_pixels[1])) return false;
+    gfx_glyphs_init(&g_glyphs, g_letters, sizeof g_letters);
+    if (grey) g_display.surface.glyphs = &g_glyphs;
+    return true;
 }
 
 /* ---- updates of a set size ---- */
@@ -163,7 +169,7 @@ enum { ONE_LETTER, ONE_LINE, ALL_NEW, ALL_SAME };
 
 static void draw(GfxSurface *s, int what, unsigned turn) {
     int     scale = s->width >= 320 ? 2 : 1, high = 8 * scale + 2;
-    uint8_t ink = s->format == GFX_8BIT ? 15 : 1;
+    uint8_t ink = s->grey ? 255 : s->format == GFX_8BIT ? 15 : 1;
     char    c = (char)('A' + turn % 26u);
     switch (what) {
     case ONE_LETTER:
@@ -293,10 +299,11 @@ static void interface(VmSystem *sys) {
 }
 
 int lcdbench_main(void) {
-    static const struct { const char *name; bool colour_panel; unsigned format; } k[] = {
-        { "128x64, 1 bit a pixel",                      false, GFX_1BIT },
-        { "320x240, 1 bit a pixel, on a colour panel",  true,  GFX_1BIT },
-        { "320x240, 8 bits a pixel, on a colour panel", true,  GFX_8BIT },
+    static const struct { const char *name; bool colour_panel; unsigned format, grey; } k[] = {
+        { "128x64, 1 bit a pixel",                      false, GFX_1BIT, 0 },
+        { "320x240, 1 bit a pixel, on a colour panel",  true,  GFX_1BIT, 0 },
+        { "320x240, 8 bits a pixel, on a colour panel", true,  GFX_8BIT, 0 },
+        { "320x240, 16 greys, on a colour panel",       true,  GFX_8BIT, 4 },
     };
     static bool installed;
     VmSystem *sys = vmhost_system();
@@ -305,7 +312,7 @@ int lcdbench_main(void) {
         return 1;
     }
     for (unsigned i = 0; i < sizeof k / sizeof k[0]; i++) {
-        if (!open_display(k[i].colour_panel, k[i].format)) { printf("no display\n"); return 1; }
+        if (!open_display(k[i].colour_panel, k[i].format, k[i].grey)) { printf("no display\n"); return 1; }
         if (!installed) {
             input_init(&g_input, &input_layout_us);
             if (!vm_host_install_gfx(sys, &g_display) || !vm_host_install_input(sys, &g_input)) {

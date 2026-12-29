@@ -52,6 +52,9 @@ typedef struct {
                                   * lines has align_x = its width */
     uint8_t  scale;              /* how many times 8 pixels high letters should be
                                   * to read well on it; 0: programs guess */
+    uint8_t  grey;               /* GFX_8BIT only: the panel shows this many bits of
+                                  * grey (1 to 8). Drawing is in 256 shades, and the
+                                  * palette has them rounded to the panel's. */
 } DisplayInfo;
 
 struct Display;
@@ -121,9 +124,11 @@ GfxSurface *display_draw(Display *d);
  * flags: GFX_PRESENT_REDRAW (gfx_list.h). */
 DisplayResult display_present(Display *d, unsigned flags);
 
-/* False for colours outside 0..255. Takes effect at the next present. */
+/* False for colours outside 0..255, or on a grey display. Takes effect at the
+ * next present. */
 bool display_palette(Display *d, const uint32_t *rgb, unsigned first, unsigned count);
-/* xterm's: 16 terminal colours, a 6x6x6 cube (16..231), 24 greys. */
+/* xterm's: 16 terminal colours, a 6x6x6 cube (16..231), 24 greys. On a grey
+ * display, the greys it can show. */
 void display_default_palette(Display *d);
 
 /* Back to a blank picture, no clip, the default palette: for a new owner.

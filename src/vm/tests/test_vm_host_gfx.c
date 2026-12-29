@@ -46,7 +46,7 @@ static bool start(int format, bool screen) {
         .local_storage = g_local, .local_storage_size = sizeof g_local,
         .max_vms = 2, .spawn_data_kb = 8,
     };
-    DisplayInfo info = { W, H, (uint8_t)format, 0, 1, 1, 3 };
+    DisplayInfo info = { W, H, (uint8_t)format, 0, 1, 1, 3, 0 };
     memset(g_data, 0, sizeof g_data);
     memset(&g_dump, 0, sizeof g_dump);
     g_dump.panel = g_panel;
@@ -105,6 +105,21 @@ HXTEST(open_draw_present_close) {
     HXCHECK_EQ_INT(0, gfx_get(&p, 8, 9));
     HXCHECK_EQ_INT(0, call(0, SYS_GFX_CLOSE, 0, 0, 0));
     HXCHECK_EQ_INT(-VM_EBUSY, call(0, SYS_GFX_DRAW, DATA, n, 0));
+}
+
+HXTEST(a_guest_is_told_the_screen_is_grey) {
+    GfxScreenInfo info;
+    DisplayInfo   grey = { W, H, GFX_8BIT, 0, 1, 1, 0, 4 };
+    HXREQUIRE(start(8, true));
+    HXREQUIRE_EQ_INT(0, call(0, SYS_GFX_OPEN, DATA + 100, 0, 0));
+    memcpy(&info, g_data[0] + 100, sizeof info);
+    HXCHECK_EQ_INT(0, info.grey);
+    HXCHECK_EQ_INT(0, call(0, SYS_GFX_PALETTE, DATA, 0, 1));
+    HXREQUIRE(display_init(&g_d, &grey, &k_hold, &g_dump, g_buf, NULL));
+    HXREQUIRE_EQ_INT(0, call(0, SYS_GFX_OPEN, DATA + 100, 0, 0));
+    memcpy(&info, g_data[0] + 100, sizeof info);
+    HXCHECK_EQ_INT(4, info.grey);
+    HXCHECK_EQ_INT(-VM_EINVAL, call(0, SYS_GFX_PALETTE, DATA, 0, 1));
 }
 
 HXTEST(one_owner_and_a_clean_screen_for_the_next) {
@@ -204,7 +219,7 @@ static uint8_t g_demo_local[512 * 1024];
 
 static void run_demo(const uint8_t *elf, size_t size, int buffers, unsigned flags, uint8_t *panel) {
     static Display d;
-    DisplayInfo    info = { 128, 64, GFX_8BIT, (uint8_t)flags, 1, 1, 0 };
+    DisplayInfo    info = { 128, 64, GFX_8BIT, (uint8_t)flags, 1, 1, 0, 0 };
     DisplayDump    p = { .panel = panel, .width = 128, .height = 64, .format = GFX_8BIT };
     VmSystemConfig cfg = {
         .shared_storage = g_shared, .shared_storage_size = sizeof g_shared,

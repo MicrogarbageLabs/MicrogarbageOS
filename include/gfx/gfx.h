@@ -65,11 +65,32 @@ typedef struct {
     uint8_t        format;
 } GfxImage;
 
+/* Grey letters, kept once made: making one takes many times as long as
+ * drawing it. The oldest make room for new ones. */
+#define GFX_GLYPH_SLOTS 256
+typedef struct {
+    uint8_t *cells;            /* the caller's: how much ink is in each pixel */
+    uint32_t bytes, at;        /* how many, and where the next letter goes */
+    uint32_t round;            /* times it has started over from the first */
+    struct { uint32_t round, at; uint16_t key; } slot[GFX_GLYPH_SLOTS];
+} GfxGlyphs;
+
+/* A letter takes 8 * scale rows of its width, that rounded up to 4: about 200
+ * bytes at scale 2. mem is aligned to 4, and stays the glyphs'. */
+void gfx_glyphs_init(GfxGlyphs *g, void *mem, uint32_t bytes);
+
 typedef struct {
     uint8_t  *pixels;
     uint32_t  stride;
     uint16_t  width, height;   /* up to 32767 */
     uint8_t   format;
+    bool      grey;            /* 8-bit pixels are brightnesses, 0 black to 255
+                                * white, and what isn't straight gets grey edges:
+                                * lines, curves, and letters from scale 2. An
+                                * edge mixes with what's under it, so drawing the
+                                * same in another colour doesn't quite undo it. */
+    GfxGlyphs *glyphs;         /* for grey letters, or NULL: made each time. The
+                                * caller sets it; one thread at a time uses it. */
     GfxRect   clip;            /* always inside the surface */
     GfxDirty *dirty;           /* NULL: nobody's asking */
     uint32_t  cost;            /* about how many pixels have been worked on */

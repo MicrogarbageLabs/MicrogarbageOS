@@ -49,6 +49,9 @@ static uint8_t g_local[2 * 1024 * 1024];
 static uint8_t g_buffer[2][GFX_BYTES(1024, 1024, 8)];
 static uint8_t g_panel[GFX_BYTES(1024, 1024, 8)];
 
+static uint32_t g_letters[4096];       /* grey ones, kept */
+static GfxGlyphs g_glyphs;
+
 static VmSystem     g_sys;
 static Display      g_display;
 static DisplayHxui *g_window;
@@ -155,6 +158,7 @@ static void usage(void) {
           "  --files=DIR    this folder as /host, to read\n"
           "  --size=WxH     the screen, 128x64 unless given (up to 1024x1024)\n"
           "  --color        8-bit colour; otherwise 1-bit\n"
+          "  --grey=BITS    shades of grey, 1 to 8 bits of them (2 is 4 shades, 4 is 16)\n"
           "  --letters=N    say the screen needs letters N times as big (programs guess)\n"
           "  --scale=N      window pixels a dot, 1 to 16 (5)\n"
           "  --no-dots      no gap between the dots\n"
@@ -240,7 +244,7 @@ int main(int argc, char **argv) {
     const char *elf_path = NULL, *files = NULL, *dump = NULL, *shot = NULL;
     const InputLayout *layout = &input_layout_us;
     bool        unplugged = false;
-    unsigned    width = 0, height = 0, buffers = 2;
+    unsigned    width = 0, height = 0, buffers = 2, grey = 0;
     int         letters = 0;
     DisplayHxuiConfig cfg = { .title = "microgarbage display", .format = GFX_1BIT, .scale = 0,
                               .dots = true, .paper = 0xB4C2A2, .ink = 0x1F2A24 };
@@ -254,6 +258,7 @@ int main(int argc, char **argv) {
         if (sscanf(a, "--bus=%u", &cfg.bus_khz) == 1) continue;
         if (sscanf(a, "--frames=%u", &g_max_frames) == 1) continue;
         if (sscanf(a, "--seconds=%u", &g_max_seconds) == 1) continue;
+        if (sscanf(a, "--grey=%u", &grey) == 1 && grey >= 1 && grey <= 8) { cfg.format = GFX_8BIT; continue; }
         if (!strcmp(a, "--color"))   { cfg.format = GFX_8BIT; continue; }
         if (!strcmp(a, "--no-dots")) { cfg.dots = false; continue; }
         if (!strcmp(a, "--changed")) { cfg.show_changed = true; continue; }
@@ -267,6 +272,11 @@ int main(int argc, char **argv) {
         if (a[0] == '-') { usage(); return 2; }
         elf_path = a;
     }
+    if (g_shell && grey) {
+        fputs("host: --shell is in colour or 1-bit, not --grey\n", stderr);
+        return 2;
+    }
+    cfg.grey = (uint8_t)grey;
     if (g_shell) {
         const char *k_shell = "../05_shell/dist/shell/release/shell.elf";
         if (!elf_path) elf_path = readable(k_shell) ? k_shell : "../05_shell/dist/shell/debug/shell.elf";
@@ -296,7 +306,7 @@ int main(int argc, char **argv) {
     if (!unplugged) usb_sim_plug(&g_port, true);
 
     /* The display: a window, or image files. */
-    DisplayInfo info = { (uint16_t)width, (uint16_t)height, cfg.format, 0, 1, 1, (uint8_t)letters };
+    DisplayInfo info = { (uint16_t)width, (uint16_t)height, cfg.format, 0, 1, 1, (uint8_t)letters, cfg.grey };
     DisplayDump images = { .prefix = dump, .panel = g_panel, .width = info.width,
                           .height = info.height, .format = cfg.format,
                           .paper = cfg.paper, .ink = cfg.ink };
@@ -318,6 +328,8 @@ int main(int argc, char **argv) {
         fprintf(stderr, "host: display_init failed\n");
         return 1;
     }
+    gfx_glyphs_init(&g_glyphs, g_letters, sizeof g_letters);
+    g_display.surface.glyphs = &g_glyphs;
 
     /* The console on it. */
     int cols, rows;

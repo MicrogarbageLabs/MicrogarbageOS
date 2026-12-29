@@ -89,29 +89,34 @@ what changed (comparing the two buffers), copying that to the other
 buffer, and making the pixels the panel wants. Updates of a set size, in
 microseconds:
 
-| | 128x64, 1-bit | 320x240, 1-bit | 320x240, 8-bit |
-|---|---|---|---|
-| One letter | 7 | 14 | 23 |
-| A line of text | 24 | 111 | 310 |
-| The whole screen, full of text | 149 | 1487 (draw 732, find 168, copy 12, panel 574) | 4379 (3012, 248, 121, 999) |
-| All drawn again, nothing different | 176 | 1208 | 3749 |
+| | 128x64, 1-bit | 320x240, 1-bit | 320x240, 8-bit | 320x240, grey |
+|---|---|---|---|---|
+| One letter | 7 | 14 | 17 | 57 |
+| A line of text | 25 | 111 | 182 | 201 |
+| The whole screen, full of text | 155 | 1497 (draw 743, find 168, copy 12, panel 574) | 2666 (1266, 248, 120, 1032) | 2905 (1509, 243, 120, 1032) |
+| All drawn again, nothing different | 180 | 1219 | 2005 | 2248 |
 
 And examples/09_display's menu.elf and panel.elf in a VM, with keys typed
 at a set pace: the share of the M7's time in that native code, and in the
 VM (the program, hxuui, and its system calls):
 
-| | 128x64, 1-bit: native + VM | 320x240, 1-bit | 320x240, 8-bit |
-|---|---|---|---|
-| Left alone | 0 + 0.29% | 0 + 0.30% | 0 + 0.30% |
-| Arrows in a list, 10 a second | 0.06 + 0.42% | 0.59 + 0.43% | 1.06 + 0.43% |
-| Opening and closing pages, 4 a second | 0.03 + 0.86% | 0.34 + 0.87% | 0.58 + 0.87% |
-| Typing, 10 a second | 0.04 + 0.61% | 0.11 + 0.61% | 0.22 + 0.61% |
-| A moving trace, 24 or 25 frames a second | 0.41 + 1.14% | 3.70 + 2.34% | 4.32 + 2.35% |
+| | 128x64, 1-bit: native + VM | 320x240, 1-bit | 320x240, 8-bit | 320x240, grey |
+|---|---|---|---|---|
+| Left alone | 0 + 0.29% | 0 + 0.30% | 0 + 0.30% | 0 + 0.30% |
+| Arrows in a list, 10 a second | 0.06 + 0.42% | 0.59 + 0.43% | 0.95 + 0.43% | 0.98 + 0.43% |
+| Opening and closing pages, 4 a second | 0.03 + 0.86% | 0.34 + 0.87% | 0.53 + 0.87% | 0.62 + 0.87% |
+| Typing, 10 a second | 0.04 + 0.60% | 0.11 + 0.61% | 0.16 + 0.61% | 0.18 + 0.61% |
+| A moving trace, 24 or 25 frames a second | 0.42 + 1.14% | 3.78 + 2.34% | 4.38 + 2.35% | 4.53 + 2.37% |
 
 The 1-bit panel's pixels are made four at a time, from a table; one at a
 time, a whole screen of them took 1615 microseconds. Its letters are
 written a row at a time, 16 pixels together, where a box for each run of
-ink took 2679. The trace, mostly lines, moves by a tenth either way with
+ink took 2679. 8-bit letters go four pixels at a time, also from a
+table; as boxes they took 3012. Making a grey letter takes
+about 100 microseconds, so they are kept (`GfxGlyphs`, 8 KB here, some 40
+of them); made each time, a screen of them took 39,441. The one letter's 57
+is a mean, with new ones in it.
+The trace, mostly lines, moves by a tenth either way with
 where the linker puts things: the same code 676 bytes further on is that
 much slower.
 
@@ -276,7 +281,7 @@ cache is in DTCM anyway (`.dtcmbss`), out of the data cache's way.
 - **Memory:** code in flash bank 1, data and the stack in DTCM, and the
   interpreter's 52 KB block cache. In AXI
   SRAM, the library's bss, the VMs' slabs (176 KB) and `bench lcd`'s two
-  screen buffers (150 KB), together 434 KB, then the heap. D2's SRAM (288 KB) holds the two RAM disks
+  screen buffers and letters (158 KB), together 442 KB, then the heap. D2's SRAM (288 KB) holds the two RAM disks
   (`cm7/h745_cm7.ld`); its clocks are off after reset.
 - **The platform layer:** SysTick counts milliseconds, at the core's clock, for
   `host_platform_monotonic_ms`, and `host_platform_sleep_ms` sleeps with

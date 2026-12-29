@@ -145,6 +145,9 @@ int hxuu_guest_open(void) {
     hxuu_screen screen = { .pixels = &none, .width = gfx_screen.width, .height = gfx_screen.height,
                            .format = gfx_screen.format, .scale = gfx_screen.scale, .send = send };
     hxuu_open(&screen);
+    if (gfx_screen.grey)               /* shades that a panel with only four has too */
+        hxuu_colors = (hxuu_color_set){ .paper = 255, .ink = 0, .title = 85, .title_ink = 255,
+                                        .focus = 0, .focus_ink = 255, .line = 85, .fill = 85 };
     g_keys = input_open() >= 0;
     return 0;
 }

@@ -22,6 +22,7 @@ typedef struct {
     const char *title;
     uint16_t    width, height;
     uint8_t     format;          /* GFX_1BIT or GFX_8BIT */
+    uint8_t     grey;            /* bits of grey a pixel with GFX_8BIT; 0: colours */
     int         scale;           /* window pixels a dot, 1..16 */
     bool        dots;            /* leave a gap between them (scale 3 and up) */
     bool        show_changed;    /* outline what each frame sent (F11 turns it on and off) */

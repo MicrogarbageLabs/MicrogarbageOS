@@ -21,7 +21,8 @@
 
 /* Pixel formats. */
 #define GFX_1BIT  1   /* leftmost pixel in a byte's high bit, 1 = ink */
-#define GFX_8BIT  8   /* a byte a pixel, an index into 256 colours    */
+#define GFX_8BIT  8   /* a byte a pixel, an index into 256 colours, or
+                       * a brightness (GfxScreenInfo's `grey`) */
 
 /* How a stamp lands on what's there. A colour on a 1-bit screen is
  * ink (not 0) or paper (0). */
@@ -116,7 +117,9 @@ typedef struct {
     uint8_t  format;                   /* GFX_1BIT or GFX_8BIT */
     uint8_t  buffers;                  /* 1 or 2 */
     uint8_t  scale;                    /* for letters easy to read here; 0: not known */
-    uint8_t  zero;
+    uint8_t  grey;                     /* bits of grey a pixel (2, 4...): GFX_8BIT's
+                                        * pixels are then brightnesses, 0 black to 255
+                                        * white, and there's no palette. 0: colours */
 } GfxScreenInfo;
 
 /* SYS_GFX_PRESENT flags. */
