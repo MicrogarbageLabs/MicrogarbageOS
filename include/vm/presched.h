@@ -44,6 +44,8 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+#include "vm/pre_mutex.h"   /* PRESCHED_CORTEXM */
+
 #ifndef PRESCHED_MAX_TASKS
 #define PRESCHED_MAX_TASKS  16
 #endif
@@ -122,6 +124,45 @@ void presched_block(PreSched *s);
 void presched_wake(PreSched *s, int id);
 void presched_sleep(PreSched *s, uint32_t ticks);
 void presched_block_timeout(PreSched *s, uint32_t ticks);
+
+/* On a Cortex-M (presched_cortexm.c) block, block_timeout, wake and the rest
+ * are the same; presched_run never returns, a finished task's place is used
+ * again, and presched_wake may be called from an interrupt handler. */
+#if PRESCHED_CORTEXM
+
+/* The board's SysTick handler calls this, once a tick. The PendSV handler is
+ * the scheduler's. Handlers that call presched_wake may have any priority. */
+void presched_tick(void);
+
+/* Memory for the tasks' stacks: `count` of them at most, 32 at most. */
+void presched_use_stacks(PreSched *s, void *mem, uint32_t bytes_each, uint32_t count);
+/* A task with a stack of its own, aligned to 8. */
+int presched_add_task_stack(PreSched *s, presched_task_fn fn, void *arg, int priority, void *stack, uint32_t bytes);
+
+/* The rest of the turn goes to the next of the same priority. */
+void presched_yield(PreSched *s);
+void presched_set_priority(PreSched *s, int id, int priority);
+
+/* No other task runs from hold to release, for a short stretch that works on
+ * what they share without a mutex; interrupts do. It mustn't block there. */
+void presched_hold(void);
+void presched_release(void);
+/* Called when a switch is wanted meanwhile, from an interrupt handler, with
+ * what the held task was doing: so it can hurry. r1 is where its register is
+ * saved. */
+void presched_on_held(void (*fn)(uint32_t *r1, uint32_t pc));
+
+uint64_t presched_task_cycles(const PreSched *s, int id);  /* it has run, interrupts included */
+uint32_t presched_stack_free(const PreSched *s, int id);   /* bytes it never used */
+
+/* A task ran over the end of its stack. The default stops everything. */
+void presched_stack_overflow(int id);
+
+#else
+static inline void presched_yield(PreSched *s) { (void)s; }    /* the tick takes turns anyway */
+static inline void presched_hold(void) {}
+static inline void presched_release(void) {}
+#endif
 
 /* Diagnostics (read after presched_run returns). */
 uint64_t presched_total_ticks(const PreSched *s);

@@ -1,9 +1,9 @@
 /* ============================================================
  *  main.c — the M7's program: a heartbeat on LD1, Microgarbage OS's
- *  shell in a VM on the USB serial port (CN13, vmhost.h), and the
- *  board's command line (shell.h) on the UART (the ST-LINK's serial
- *  port), RTT, and CN13 when no guest has it. The PC's viewer makes
- *  CN13 a screen and a keyboard instead (lcdlink.h).
+ *  shell in a VM on each serial port, the USB one (CN13) and the UART
+ *  (the ST-LINK's), both at once (vmhost.h), and the board's command
+ *  line (shell.h) on RTT, and on a port when no guest has it. The PC's
+ *  viewer makes CN13 a screen and a keyboard instead (lcdlink.h).
  *  Public domain (CC0). No warranty.
  * ============================================================ */
 #include "board.h"
@@ -31,20 +31,48 @@ static void banner(void) {
     if (clk->error) printf("clock: staying on the HSI: %s\n", clk->error);
     if (g_usb_error) printf("usb: %s\n", g_usb_error);
     if (g_vm_error) printf("vm: %s\n", g_vm_error);
-    if (!g_vm_error) printf("The OS shell runs on the USB serial port (CN13): help there for its commands.\n");
-    printf("The board's own commands: help, once the OS shell exits (or on the ST-LINK's serial port and RTT).\n");
+    if (!g_vm_error) printf("There's an OS shell on each serial port, USB (CN13) and the UART: help for its commands.\n");
+    printf("The board's own commands: help, once the OS shell exits (or on RTT).\n");
 }
 
-int main(void) {
-    board_init();
-    setvbuf(stdout, NULL, _IONBF, 0);
-    g_usb_error = usb_cdc_init();
-    g_vm_error = vmhost_init();
+static const struct { unsigned console; ShellConsole shell; } k_ports[VM_PORTS] = {
+    [VM_USB] = { CONSOLE_USB, SHELL_USB }, [VM_UART] = { CONSOLE_UART, SHELL_UART },
+};
+
+/* The banner and the OS shell. */
+static void welcome(VmPort port) {
+    board_console_to(k_ports[port].console);
     banner();
-    shell_prompt();
+    if (vmhost_busy(port)) {
+        printf("A guest is still running here: press Enter.\n");
+    } else {
+        const char *err = vmhost_start(port, "shell");
+        if (err) {
+            printf("vm: the OS shell didn't start: %s\n", err);
+            shell_prompt(k_ports[port].shell);
+        }
+    }
+    board_console_to(CONSOLE_RTT);
+}
+
+static void ended(VmPort port) {
+    if (port == VM_USB && lcdlink_on()) {
+        lcdlink_ended();
+        return;
+    }
+    board_console_to(k_ports[port].console);
+    printf("\nBack on the board's command line: vm shell for the OS shell.\n");
+    shell_prompt(k_ports[port].shell);
+}
+
+static void main_loop(void *arg) {
+    (void)arg;
+    board_console_to(CONSOLE_RTT);
+    welcome(VM_UART);                      /* nothing says when a terminal opens it */
+    shell_prompt(SHELL_RTT);
 
     uint32_t opens = 0;
-    bool     was_open = false;
+    bool     was_open = false, was_busy[VM_PORTS] = { false };
     uint32_t next_beat = 0;
     for (;;) {
         /* A terminal that just opened the USB port missed the banner,
@@ -54,34 +82,23 @@ int main(void) {
         bool open = usb_cdc_open(), again = count != opens;
         opens = count;
         if (open != was_open || again) lcdlink_reset(opens);
-        if (open && (!was_open || again)) {
-            banner();
-            if (vmhost_busy()) {
-                printf("A guest is still running here: press Enter.\n");
-            } else {
-                const char *err = vmhost_start("shell");
-                if (err) {
-                    printf("vm: the OS shell didn't start: %s\n", err);
-                    shell_prompt();
-                }
-            }
-        }
+        if (open && (!was_open || again)) welcome(VM_USB);
         was_open = open;
 
-        bool typed = lcdlink_poll();
+        lcdlink_poll();
         int  c;
-        /* While a guest runs, what's typed on CN13 is its input. */
-        if (!vmhost_busy() && !lcdlink_on())
-            while ((c = lcdlink_getc()) >= 0) { shell_input(SHELL_USB, (char)c); typed = true; }
-        while ((c = rtt_getc()) >= 0) { shell_input(SHELL_RTT, (char)c); typed = true; }
-        while ((c = board_console_getc()) >= 0) { shell_input(SHELL_UART, (char)c); typed = true; }
+        /* While a guest runs on a port, what's typed there is its input. */
+        if (!vmhost_busy(VM_USB) && !lcdlink_on())
+            while ((c = lcdlink_getc()) >= 0) shell_input(SHELL_USB, (char)c);
+        while ((c = rtt_getc()) >= 0) shell_input(SHELL_RTT, (char)c);
+        if (!vmhost_busy(VM_UART))
+            while ((c = board_uart_getc()) >= 0) shell_input(SHELL_UART, (char)c);
 
-        bool was_busy = vmhost_busy();
-        if (vmhost_poll()) typed = true;
-        if (was_busy && !vmhost_busy()) {
-            if (lcdlink_on()) lcdlink_ended();
-            printf("\nBack on the board's command line: vm shell for the OS shell.\n");
-            shell_prompt();
+        vmhost_poll();
+        for (VmPort p = 0; p < VM_PORTS; p++) {    /* whoever ended it */
+            bool busy = vmhost_busy(p);
+            if (was_busy[p] && !busy) ended(p);
+            was_busy[p] = busy;
         }
 
         uint32_t now = host_platform_monotonic_ms(NULL);
@@ -89,9 +106,16 @@ int main(void) {
             board_led_toggle(LED_GREEN);
             next_beat = now + 500u;
         }
-        /* Asleep only when nothing was typed and no VM ran. SysTick wakes
-         * it every millisecond, USB at each packet, and the UART at each
-         * byte. */
-        if (!typed) __asm__ volatile("wfi");
+        /* Above the VMs, so it mustn't stay: 2 KB a millisecond go through a
+         * port's buffer, more than either port sends. */
+        board_pause();
     }
+}
+
+int main(void) {
+    board_init();
+    setvbuf(stdout, NULL, _IONBF, 0);
+    g_usb_error = usb_cdc_init();
+    g_vm_error = vmhost_init();
+    vmhost_run(main_loop);
 }

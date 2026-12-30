@@ -30,6 +30,7 @@
 #endif
 
 #include "config.h"
+#include "vm/pre_mutex.h"               /* PRESCHED_CORTEXM */
 #include "vm_fpu.h"
 #include "vm_decode.h"
 #include "vm_jit_t2.h"
@@ -1868,6 +1869,31 @@ static inline uint32_t decode_at(Decoded *d, const uint8_t *code, uint32_t p) {
     return size;
 }
 
+/* An interrupt handler wants the slice to end (vm_step_break). */
+#ifndef VM_STEP_BREAK
+#  define VM_STEP_BREAK (PRESCHED_CORTEXM && GARBAGE_SCHED_MODE == GARBAGE_SCHED_PREEMPTIVE)
+#endif
+#if VM_STEP_BREAK
+static volatile bool g_break;
+void vm_step_break(uint32_t *r1, uint32_t pc) {
+    g_break = true;
+#if VM_JIT
+    vm_jit_break(r1, pc);
+#else
+    (void)r1; (void)pc;
+#endif
+}
+void vm_step_unbreak(void) {
+    g_break = false;
+#if VM_JIT
+    vm_jit_unbreak();
+#endif
+}
+#  define BROKEN() (g_break && !exact)
+#else
+#  define BROKEN() false
+#endif
+
 #if VM_JIT
 /* The block at pc, or NULL if there's none (it doesn't build one). */
 static const Block *vmblk_find(const uint8_t *code, uint32_t pc) {
@@ -1935,10 +1961,7 @@ static uint32_t vmblk_path(const uint8_t *code, uint32_t fetch_max, uint32_t pc0
     return n;
 }
 
-/* Translates bk, now that it's hot. When the current chunk of the code
- * buffer is too full for it, the oldest chunk's translations go (the
- * blocks stay, and are translated again if they heat up again), and the
- * code goes there: what's hot now is soon in the newer chunks. */
+/* Translates bk, now that it's hot, if there's room for it. */
 #  if defined(__GNUC__)
 __attribute__((noinline))
 #  endif
@@ -1947,16 +1970,22 @@ static void vmblk_translate(Block *bk, uint32_t fetch_max) {
     const uint32_t n = vmblk_path(bk->code, fetch_max, bk->pc);
     bk->native_n = (uint8_t)n;
     bk->native = vm_jit_translate(g_path_ops, g_path_pcs, n, &full);
-    if (!bk->native && full) {
-        uintptr_t lo, hi;
-        vm_jit_next_chunk(&lo, &hi);
-        for (uint32_t i = 0; i < VMBLK_IDX; i++) {
-            Block *b = &g_vmblk_index[i];
-            if ((uintptr_t)b->native >= lo && (uintptr_t)b->native < hi) { b->native = NULL; b->runs = 0; }
-        }
+    if (!bk->native && full && vm_jit_next_slice())
         bk->native = vm_jit_translate(g_path_ops, g_path_pcs, n, &full);
+    bk->runs = VMBLK_HOT;                /* tried: not again until there's room, or its code goes */
+}
+
+void vm_jit_make_room(void) {
+    static uint32_t refused;
+    uintptr_t lo, hi;
+    const bool wanted = vm_jit_refused() != refused;
+    refused = vm_jit_refused();
+    if (!vm_jit_evict_coldest(wanted, &lo, &hi)) return;
+    for (uint32_t i = 0; i < VMBLK_IDX; i++) {
+        Block *b = &g_vmblk_index[i];
+        if (b->native && (uintptr_t)b->native >= lo && (uintptr_t)b->native < hi) { b->native = NULL; b->runs = 0; }
+        else if (!b->native && b->runs == VMBLK_HOT) b->runs = VMBLK_HOT - 1u;    /* those turned away try again */
     }
-    bk->runs = VMBLK_HOT;                /* tried: not again until its code goes */
 }
 #endif
 
@@ -2101,7 +2130,7 @@ static bool run_cached(VmCpu *cpu, uint32_t budget, uint32_t *out_steps, bool ex
 #define NEXT_AT() do { steps += (uint32_t)(d - b0) + 1u; goto lookup; } while (0)
 
 lookup:
-    if (steps >= budget) goto out;
+    if (steps >= budget || BROKEN()) goto out;
     if (!fetch_ok || (pc & 0xC0000001u) || pc > fetch_max) {
 #if VM_JIT
         link = 0;
@@ -2153,6 +2182,9 @@ lookup:
             uint64_t r = vm_jit_run(bk->native, x, &jc);
             uint32_t what = (uint32_t)(r >> 32);
             pc = (uint32_t)r;
+#if VM_STEP_BREAK
+            jc.left += vm_jit_taken();
+#endif
             steps = budget - (uint32_t)jc.left;
             cpu->flops_retired += jc.flops;
             jc.flops = 0;

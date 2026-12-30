@@ -10,6 +10,7 @@
 #include "rtt.h"
 #include "usb_cdc.h"
 #include "vm/host_platform.h"
+#include "vm/presched.h"
 
 #include <stdint.h>
 
@@ -18,6 +19,10 @@ void SysTick_Handler(void);
 /* Typed bytes: the interrupt writes rx_head, the program reads rx_tail. */
 static uint8_t           g_rx[256];
 static volatile uint32_t g_rx_head, g_rx_tail;
+
+/* Bytes to send: the program writes tx_head, the interrupt reads tx_tail. */
+static uint8_t           g_tx[2048];
+static volatile uint32_t g_tx_head, g_tx_tail;
 
 static volatile uint32_t g_ms;
 static ClockInfo         g_clock;
@@ -70,13 +75,6 @@ static void uart_init(void) {
     NVIC_ISER(USART3_IRQ / 32u) = 1u << (USART3_IRQ % 32u);
 }
 
-static void uart_putc(char c) {
-    while (!(USART3_ISR & USART_ISR_TXE)) {}
-    USART3_TDR = (uint8_t)c;
-}
-
-/* The USB port and the UART get \r\n for each \n, as terminals want;
- * RTT gets the bytes as they are. */
 void USART3_IRQHandler(void) {
     uint32_t isr = USART3_ISR;
     if (isr & USART_ISR_ORE) USART3_ICR = USART_ISR_ORE;   /* bytes lost; carry on */
@@ -88,9 +86,39 @@ void USART3_IRQHandler(void) {
             g_rx_head = next;
         }
     }
+    if ((isr & USART_ISR_TXE) && (USART3_CR1 & USART_CR1_TXEIE)) {
+        uint32_t tail = g_tx_tail;
+        if (tail == g_tx_head) {
+            USART3_CR1 &= ~USART_CR1_TXEIE;    /* nothing left */
+        } else {
+            USART3_TDR = g_tx[tail];
+            g_tx_tail = (tail + 1u) % sizeof g_tx;
+        }
+    }
 }
 
-int board_console_getc(void) {
+size_t board_uart_room(void) {
+    return (g_tx_tail + sizeof g_tx - g_tx_head - 1u) % sizeof g_tx;
+}
+
+static PreMutex g_uart_mutex = PRE_MUTEX_INIT;
+
+void board_uart_write(const char *data, size_t len) {
+    pre_mutex_lock(&g_uart_mutex);
+    for (size_t i = 0; i < len; i++) {
+        while (!board_uart_room()) board_pause();
+        uint32_t head = g_tx_head;
+        g_tx[head] = (uint8_t)data[i];
+        g_tx_head = (head + 1u) % sizeof g_tx;
+        /* The interrupt clears this bit too. */
+        __asm__ volatile("cpsid i" ::: "memory");
+        USART3_CR1 |= USART_CR1_TXEIE;
+        __asm__ volatile("cpsie i" ::: "memory");
+    }
+    pre_mutex_unlock(&g_uart_mutex);
+}
+
+int board_uart_getc(void) {
     uint32_t tail = g_rx_tail;
     if (tail == g_rx_head) return -1;
     int c = g_rx[tail];
@@ -98,23 +126,26 @@ int board_console_getc(void) {
     return c;
 }
 
-static bool g_to_usb = true;
-void board_console_usb(bool on) { g_to_usb = on; }
+static unsigned g_to = CONSOLE_USB | CONSOLE_UART;
+void board_console_to(unsigned consoles) { g_to = consoles; }
 
-void board_console_write(const char *data, size_t len) {
+/* The USB port and the UART get \r\n for each \n, as terminals want; RTT gets
+ * the bytes as they are. */
+static void with_returns(void (*write)(const char *, size_t), const char *data, size_t len) {
     size_t start = 0;
-    for (size_t i = 0; g_to_usb && i < len; i++) {
+    for (size_t i = 0; i < len; i++) {
         if (data[i] != '\n') continue;
-        usb_cdc_write(data + start, i - start);
-        usb_cdc_write("\r\n", 2);
+        write(data + start, i - start);
+        write("\r\n", 2);
         start = i + 1;
     }
-    if (g_to_usb) usb_cdc_write(data + start, len - start);
+    write(data + start, len - start);
+}
+
+void board_console_write(const char *data, size_t len) {
     rtt_write(data, len);
-    for (size_t i = 0; i < len; i++) {
-        if (data[i] == '\n') uart_putc('\r');
-        uart_putc(data[i]);
-    }
+    if (g_to & CONSOLE_USB) with_returns(usb_cdc_write, data, len);
+    if (g_to & CONSOLE_UART) with_returns(board_uart_write, data, len);
 }
 
 void board_init(void) {
@@ -144,8 +175,40 @@ void board_fault_blink(void) {
     }
 }
 
+static volatile uint32_t g_tick_at;        /* DWT_CYCCNT at the tick */
+static uint32_t g_late_sum, g_late_count, g_late_most;
+
 void SysTick_Handler(void) {
+    g_tick_at = DWT_CYCCNT;
     g_ms++;
+    presched_tick();
+}
+
+void board_pause(void) {
+    if (presched_self_id() < 0) {          /* before the tasks: the tick wakes it */
+        __asm__ volatile("wfi");
+        return;
+    }
+    presched_sleep(presched_create(0), 1);
+    const uint32_t late = DWT_CYCCNT - g_tick_at;
+    g_late_sum += late;
+    g_late_count++;
+    if (late > g_late_most) g_late_most = late;
+}
+
+void board_pause_late(uint32_t *mean, uint32_t *most) {
+    *mean = g_late_count ? g_late_sum / g_late_count : 0;
+    *most = g_late_most;
+    g_late_sum = g_late_count = g_late_most = 0;
+}
+
+void presched_stack_overflow(int id) {
+    static const char k_what[] = "\nA task's stack overflowed: task ";
+    __asm__ volatile("cpsid i");
+    rtt_write(k_what, sizeof k_what - 1);
+    char digits[3] = { (char)('0' + id / 10), (char)('0' + id % 10), '\n' };
+    rtt_write(digits, sizeof digits);
+    board_fault_blink();
 }
 
 /* ---- The platform layer (vm/host_platform.h) ------------------------- */
@@ -157,5 +220,5 @@ uint32_t host_platform_monotonic_ms(void *userdata) {
 
 void host_platform_sleep_ms(unsigned ms) {
     uint32_t start = g_ms;
-    while (g_ms - start < ms) __asm__ volatile("wfi");
+    while (g_ms - start < ms) board_pause();
 }

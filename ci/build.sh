@@ -34,8 +34,8 @@ build_libs() {
         "$HXIDE" build release -t "$t"
     done
     # The library for the STM32H745's two cores, not shipped yet: the
-    # board links cm7's, with guests from host_files_src (built before it).
-    for t in cm7 cm4; do
+    # board links cm7-presched's, with guests from host_files_src (built before it).
+    for t in cm7 cm7-presched cm4; do
         "$HXIDE" build release -t "$t"
     done
 }

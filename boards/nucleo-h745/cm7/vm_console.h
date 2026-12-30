@@ -1,11 +1,14 @@
 /* ============================================================
- *  vm_console.h — the guests' console on the USB serial port (CN13):
- *  a VmHostTransport (vm/vm_host_transport.h) over usb_cdc.h.
+ *  vm_console.h — the guests' consoles: a VmHostTransport
+ *  (vm/vm_host_transport.h) for each serial port, the USB one (CN13,
+ *  usb_cdc.h) and the UART (board.h).
  *
- *  Output turns a lone \n into \r\n, as a terminal wants, and waits for room
- *  in the USB buffer rather than dropping bytes, for up to 50 ms at a
- *  time, so a full-screen guest's frames arrive whole. Nothing waits
- *  while no terminal has the port open: the bytes are dropped.
+ *  Output turns a lone \n into \r\n, as a terminal wants. They say how much
+ *  room they have, so a guest whose port is full sleeps while the others
+ *  run: the UART sends 11 bytes a millisecond, and USB some hundreds.
+ *  What little is written without asking waits for room, up to 50 ms.
+ *  Nothing waits while no terminal has the USB port open: the bytes are
+ *  dropped. The UART can't tell, and always sends.
  *  Public domain (CC0). No warranty.
  * ============================================================ */
 #ifndef BOARD_VM_CONSOLE_H
@@ -14,5 +17,6 @@
 #include "vm/vm_host_transport.h"
 
 VmHostTransport *vm_console_usb(void);
+VmHostTransport *vm_console_uart(void);
 
 #endif /* BOARD_VM_CONSOLE_H */

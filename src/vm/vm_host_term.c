@@ -9,12 +9,27 @@
 
 #include <string.h>
 
+/* Under the preemptive scheduler the guests write from tasks of their own, while
+ * the host's draws. */
+#if GARBAGE_SCHED_MODE == GARBAGE_SCHED_PREEMPTIVE
+static void term_lock(void)   { vm_pre_lock(VM_LOCK_SCREEN); }
+static void term_unlock(void) { vm_pre_unlock(VM_LOCK_SCREEN); }
+#else
+static void term_lock(void)   {}
+static void term_unlock(void) {}
+#endif
+
 static int con_read(VmHostTransport *t, void *buf, unsigned cap) {
-    return (int)term_read(((VmHostTerm *)t->ctx)->term, buf, cap);
+    term_lock();
+    int n = (int)term_read(((VmHostTerm *)t->ctx)->term, buf, cap);
+    term_unlock();
+    return n;
 }
 
 static int con_write(VmHostTransport *t, const void *buf, unsigned n) {
+    term_lock();
     term_write(((VmHostTerm *)t->ctx)->term, buf, n);
+    term_unlock();
     return (int)n;
 }
 
@@ -57,12 +72,16 @@ bool vm_host_term_init(VmHostTerm *c, Term *term, Display *display, Input *input
 }
 
 void vm_host_term_key(VmHostTerm *c, VmSystem *sys, uint8_t usage, bool down, uint32_t now_ms) {
+    term_lock();
     uint8_t held = c->input->held_mods;
     if (down && usage == INPUT_KEY_BACKSPACE && (held & 0x11) && (held & 0x04)) {
-        (void)vm_system_stop_child(sys, 130);
-        return;
+        /* The one on this console: there may be a shell on another. */
+        for (uint16_t vm = 0; vm < VM_SCHED_MAX_VMS; vm++)
+            if (vm_host_get_transport_for_vm(vm) == &c->transport && vm_system_stop_child_of(sys, vm, 130)) break;
+    } else {
+        input_key(c->input, usage, down, now_ms);
     }
-    input_key(c->input, usage, down, now_ms);
+    term_unlock();
 }
 
 static void read_keys(VmHostTerm *c) {
@@ -75,7 +94,7 @@ static void read_keys(VmHostTerm *c) {
     while (input_read(c->input, &e)) (void)term_key(c->term, &e);
 }
 
-bool vm_host_term_poll(VmHostTerm *c, uint32_t now_ms) {
+static bool poll(VmHostTerm *c, uint32_t now_ms) {
     read_keys(c);
     if (vm_host_gfx_in_use()) {
         c->away = true;
@@ -101,4 +120,11 @@ bool vm_host_term_poll(VmHostTerm *c, uint32_t now_ms) {
     if (display_present(c->display, 0) == DISPLAY_BUSY) return true;
     c->drawn = false;
     return false;
+}
+
+bool vm_host_term_poll(VmHostTerm *c, uint32_t now_ms) {
+    term_lock();
+    bool more = poll(c, now_ms);
+    term_unlock();
+    return more;
 }

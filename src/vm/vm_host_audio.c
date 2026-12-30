@@ -35,10 +35,10 @@ static const char     *g_host_fs_root;
  * on one thread, so this compiles to nothing. (Mirrors fs_lock in
  * vm_host_fs.c.) */
 #if GARBAGE_SCHED_MODE == GARBAGE_SCHED_PREEMPTIVE
-#include <pthread.h>
-static pthread_mutex_t g_audio_mtx = PTHREAD_MUTEX_INITIALIZER;
-static inline void audio_lock(void)   { pthread_mutex_lock(&g_audio_mtx); }
-static inline void audio_unlock(void) { pthread_mutex_unlock(&g_audio_mtx); }
+#include "vm/pre_mutex.h"
+static PreMutex g_audio_mtx = PRE_MUTEX_INIT;
+static inline void audio_lock(void)   { pre_mutex_lock(&g_audio_mtx); }
+static inline void audio_unlock(void) { pre_mutex_unlock(&g_audio_mtx); }
 #else
 static inline void audio_lock(void)   { }
 static inline void audio_unlock(void) { }

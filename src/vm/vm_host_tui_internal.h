@@ -68,6 +68,7 @@ VmTuiSession *cur_session(void);
 #define g_canvas             (cur_session()->canvas)
 #define g_front              (cur_session()->front)
 #define g_front_valid        (cur_session()->front_valid)
+#define g_presenting         (cur_session()->presenting)
 #define g_in_buf             (cur_session()->in_buf)
 #define g_in_head            (cur_session()->in_head)
 #define g_in_tail            (cur_session()->in_tail)

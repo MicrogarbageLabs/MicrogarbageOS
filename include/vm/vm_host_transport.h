@@ -107,6 +107,14 @@ typedef struct VmHostTransport {
     /* How big the terminal is, in characters; false if that isn't
      * known. NULL: it isn't. SYS_TTY_SIZE and the TUI ask. */
     bool (*size)(struct VmHostTransport *t, int *rows, int *cols);
+
+    /* How many bytes `write` takes now without waiting, whatever they
+     * are. NULL: it's never asked. With it, a guest whose console is full
+     * sleeps until there's room, and the other VMs run: a slow serial
+     * port doesn't hold up a fast one. It must reach at least
+     * VM_CONSOLE_ROOM when nothing is waiting to be sent, and say there
+     * is room when nobody is listening, or the guest sleeps for ever. */
+    unsigned (*room)(struct VmHostTransport *t);
 } VmHostTransport;
 
 /* ============================================================
@@ -134,5 +142,7 @@ VmHostTransport *vm_host_get_transport(void);
 VmHostTransport *vm_host_set_transport_for_vm(uint16_t vm_id,
                                               VmHostTransport *t);
 VmHostTransport *vm_host_get_transport_for_vm(uint16_t vm_id);
+
+#define VM_CONSOLE_ROOM 512u
 
 #endif  /* VM_HOST_TRANSPORT_H */

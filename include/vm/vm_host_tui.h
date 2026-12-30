@@ -224,6 +224,12 @@ typedef struct {
 #define VM_TUI_MAX_CSI_PARAMS 6
 #endif
 
+/* 0: no session but the host's (vm_host_tui_set_pool), which must come before
+ * vm_host_install_tui. */
+#ifndef VM_TUI_OWN_SESSION
+#define VM_TUI_OWN_SESSION 1
+#endif
+
 typedef struct VmTuiSession {
     uint16_t owner_vm;       /* UINT16_MAX = free slot */
     bool     initialized;
@@ -234,6 +240,7 @@ typedef struct VmTuiSession {
     VmTuiHostCell canvas[VM_TUI_MAX_ROWS][VM_TUI_MAX_COLS];
     VmTuiHostCell front [VM_TUI_MAX_ROWS][VM_TUI_MAX_COLS];
     bool     front_valid;
+    bool     presenting;     /* part of the canvas is sent: a slow console */
 
     bool raw_mode_we_set;
 

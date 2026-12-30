@@ -113,6 +113,11 @@ static int   g_err_fd = -1;
 static VmHostTransport *g_default_transport = NULL;
 static VmHostTransport *g_transport_by_vm[VM_SCHED_MAX_VMS];
 
+/* VMs asleep until their console has room, and the a0 of the call they'll
+ * make again (vm_host_console_wait). */
+static bool     g_waiting[VM_SCHED_MAX_VMS];
+static uint32_t g_waiting_a0[VM_SCHED_MAX_VMS];
+
 VmHostTransport *vm_host_set_transport(VmHostTransport *t) {
     VmHostTransport *prev = g_default_transport;
     g_default_transport = t;
@@ -145,7 +150,26 @@ static void stdio_transport_unload_hook(uint16_t vm_id, void *userdata) {
     (void)userdata;
     if (vm_id < VM_SCHED_MAX_VMS) {
         g_transport_by_vm[vm_id] = NULL;
+        g_waiting[vm_id] = false;
     }
+}
+
+bool vm_host_console_wait(VmCpu *cpu, VmSystem *sys, VmHostTransport *t, unsigned bytes) {
+    if (!t || !t->room || !sys || cpu->vm_id >= VM_SCHED_MAX_VMS) return false;
+    if (bytes > VM_CONSOLE_ROOM) bytes = VM_CONSOLE_ROOM;
+    if (t->room(t) >= bytes) return false;
+    g_waiting[cpu->vm_id] = true;
+    g_waiting_a0[cpu->vm_id] = cpu->regs[VM_REG_A0];
+    cpu->pc -= 4u;                         /* the ECALL: there's no short one */
+    cpu->block_reason   = BLOCK_SLEEP;
+    cpu->block_deadline = sys->ops.now(sys->ops.ctx) + 1u;
+    return true;
+}
+
+void vm_host_console_again(VmCpu *cpu) {
+    if (cpu->vm_id >= VM_SCHED_MAX_VMS || !g_waiting[cpu->vm_id]) return;
+    g_waiting[cpu->vm_id] = false;
+    cpu->regs[VM_REG_A0] = g_waiting_a0[cpu->vm_id];
 }
 
 /* ============================================================
@@ -384,8 +408,8 @@ static int set_nonblock(int fd) {
  * ============================================================ */
 
 static void handle_write(VmCpu *cpu, void *system) {
-    (void)system;
     if (!cpu) return;
+    vm_host_console_again(cpu);
 
     uint32_t fd      = cpu->regs[VM_REG_A0];
     uint32_t guest_p = cpu->regs[VM_REG_A1];
@@ -443,6 +467,7 @@ static void handle_write(VmCpu *cpu, void *system) {
             cpu->regs[VM_REG_A0] = (uint32_t)-((int32_t)VM_EFAULT);
             return;
         }
+        if (vm_host_console_wait(cpu, (VmSystem *)system, vt, n)) return;
         int w = vt->write(vt, host_buf, n);
         cpu->regs[VM_REG_A0] = (uint32_t)w;   /* >=0 bytes or -errno */
         return;

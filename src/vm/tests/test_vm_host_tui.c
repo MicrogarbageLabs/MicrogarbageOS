@@ -15,7 +15,9 @@
 #include "test_portable.h"
 #include "vm/vm_system.h"
 #include "vm/vm_host_stdio.h"
+#include "vm/vm_host_transport.h"
 #include "vm/vm_host_tui.h"
+#include "term/term.h"
 #include "vm/vm_ecall.h"
 #include "vm/vm_core.h"
 
@@ -655,6 +657,91 @@ HXTEST(tile_create_oversize_rejected) {
     HXREQUIRE_EQ_INT(-(int32_t)VM_ENOMEM, h);
 
     invoke_syscall(SYS_TUI_SHUTDOWN, 0, 0, 0);
+    fixture_teardown();
+}
+
+/* ---- a console that says how much room it has ---- */
+
+#define LINE_BYTES 700                     /* what the pretend serial port holds */
+typedef struct { unsigned held, most; Term term; TermCell cells[TERM_CELLS(80, 30, 1)]; } Line;
+
+static int line_write(VmHostTransport *t, const void *buf, unsigned n) {
+    Line *l = t->ctx;
+    l->held += n;
+    if (l->held > l->most) l->most = l->held;
+    term_write(&l->term, buf, n);
+    return (int)n;
+}
+static unsigned line_room(VmHostTransport *t) {
+    Line *l = t->ctx;
+    return l->held < LINE_BYTES ? LINE_BYTES - l->held : 0;
+}
+
+/* Makes the call over and over, as the scheduler would, while the port sends.
+ * Returns how many it took. */
+static int present_on(Line *l, uint32_t call) {
+    for (int calls = 1; calls < 10000; calls++) {
+        g_cpu.pc = 0x100;                  /* past the ECALL */
+        g_cpu.block_reason = BLOCK_NONE;
+        int32_t r = invoke_syscall(call, 0, 0, 0);
+        if (g_cpu.block_reason == BLOCK_NONE) return r == 0 && g_cpu.pc == 0x100 ? calls : -1;
+        if (g_cpu.block_reason != BLOCK_SLEEP || g_cpu.pc != 0xFC) return -1;
+        l->held -= l->held < 100 ? l->held : 100;
+    }
+    return -1;
+}
+
+static void cells_at_random(unsigned *rng, int count) {
+    for (int i = 0; i < count; i++) {
+        *rng = *rng * 1103515245u + 12345u;
+        unsigned r = *rng >> 8;
+        g_data[0] = VM_TUI_OP_SET_CELL;
+        g_data[1] = (uint8_t)(1 + r % 30); g_data[2] = 0;
+        g_data[3] = (uint8_t)(1 + r / 30 % 80); g_data[4] = 0;
+        g_data[5] = (uint8_t)('A' + r % 26);
+        g_data[6] = (uint8_t)(r >> 5); g_data[7] = 0;
+        g_data[8] = (uint8_t)(r >> 9); g_data[9] = 0;
+        g_data[10] = 0;
+        g_data[11] = VM_TUI_OP_END;
+        invoke_syscall(SYS_TUI_FLUSH_DRAW, 0x80000000u, 12, 0);
+    }
+}
+
+HXTEST(a_slow_console_gets_the_same_screen_in_slices) {
+    static Line slow, fast;
+    HXREQUIRE(fixture_init());
+    VmHostTransport by_slices = { .write = line_write, .room = line_room, .is_terminal = true, .ctx = &slow };
+    VmHostTransport at_once = { .write = line_write, .is_terminal = true, .ctx = &fast };
+    HXREQUIRE(term_init(&slow.term, 80, 30, 1, slow.cells, sizeof slow.cells / sizeof slow.cells[0]));
+    HXREQUIRE(term_init(&fast.term, 80, 30, 1, fast.cells, sizeof fast.cells / sizeof fast.cells[0]));
+
+    VmHostTransport *t[2] = { &by_slices, &at_once };
+    Line            *l[2] = { &slow, &fast };
+    for (int i = 0; i < 2; i++) {
+        unsigned rng = 7;
+        vm_host_set_transport_for_vm(0, t[i]);
+        HXREQUIRE_EQ_INT(0, invoke_syscall(SYS_TUI_INIT, 30, 80, 0));
+        for (int frame = 0; frame < 6; frame++) {
+            cells_at_random(&rng, frame ? 60 : 1500);
+            int calls = present_on(l[i], frame == 3 ? SYS_TUI_PRESENT : SYS_TUI_PRESENT_DIFF);
+            HXREQUIRE(calls > 0);
+            if (i == 1) HXREQUIRE_EQ_INT(1, calls);
+            else if (!frame || frame == 3) HXREQUIRE(calls > 10);
+        }
+        static TermCell seen[30][80];                      /* before shutdown writes there */
+        for (int r = 0; r < 30; r++)
+            for (int c = 0; c < 80; c++) {
+                TermCell a = seen[r][c], b = term_cell(&l[i]->term, r, c);
+                if (!i) { seen[r][c] = b; continue; }
+                if (memcmp(&a, &b, sizeof a)) {
+                    printf("row %d column %d: %c %d %d, at once %c %d %d\n", r, c, a.ch, a.fg, a.bg, b.ch, b.fg, b.bg);
+                    HXREQUIRE(!"the same screen");
+                }
+            }
+        invoke_syscall(SYS_TUI_SHUTDOWN, 0, 0, 0);
+        vm_host_set_transport_for_vm(0, NULL);
+    }
+    HXREQUIRE(slow.most <= LINE_BYTES);          /* never more than it said it had room for */
     fixture_teardown();
 }
 

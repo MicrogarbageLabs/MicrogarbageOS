@@ -3,8 +3,10 @@
  * Code and constants in flash bank 1 (where the M7 boots: bank 2 is the
  * M4's). Data, bss and the stack in DTCM, the M7's own zero-wait RAM;
  * in AXI SRAM, the library's bss and the VMs' memory (.axibss), then
- * the heap. In D2's SRAM, the VMs' RAM disks (.d2bss: not zeroed, and
- * its clocks are off until vmhost.c turns them on). ITCM (64 KB at 0) is
+ * the heap. In D2's SRAM, the disk of programs and the full-screen
+ * programs' screens (.d2bss: not zeroed, and its clocks are off until
+ * vmhost.c turns them on), and in D3's, the other disk (.d3bss: not
+ * zeroed). ITCM (64 KB at 0) is
  * the translator's code (vmhost.c gives it to vm_jit_set_code_buffer):
  * nothing is linked there.
  * DMA can't reach DTCM: buffers for USB, Ethernet or SAI go in SRAM.
@@ -19,10 +21,11 @@ MEMORY
     DTCM    (rw)  : ORIGIN = 0x20000000, LENGTH = 128K
     AXISRAM (rw)  : ORIGIN = 0x24000000, LENGTH = 512K
     D2SRAM  (rw)  : ORIGIN = 0x30000000, LENGTH = 288K   /* SRAM1, 2 and 3, end to end */
+    D3SRAM  (rw)  : ORIGIN = 0x38000000, LENGTH = 64K    /* SRAM4 */
 }
 
 _estack     = ORIGIN(DTCM) + LENGTH(DTCM);
-_stack_size = 16K;
+_stack_size = 4K;                        /* the interrupts', and main's until the tasks start */
 _heap_end   = ORIGIN(AXISRAM) + LENGTH(AXISRAM);
 
 SECTIONS
@@ -67,7 +70,7 @@ SECTIONS
     .dtcmbss (NOLOAD) : {
         . = ALIGN(4);
         _sdtcmbss = .;
-        *libmicrogarbage-cm7.a:vm_core.c.o(.bss.g_vmblk_*)
+        *libmicrogarbage-cm7-presched.a:vm_core.c.o(.bss.g_vmblk_*)
         . = ALIGN(4);
         _edtcmbss = .;
     } > DTCM
@@ -79,7 +82,7 @@ SECTIONS
     .axibss (NOLOAD) : {
         . = ALIGN(8);
         _saxibss = .;
-        *libmicrogarbage-cm7.a:*(.bss .bss.* COMMON)
+        *libmicrogarbage-cm7-presched.a:*(.bss .bss.* COMMON)
         *(.axibss .axibss.*)
         . = ALIGN(8);
         _eaxibss = .;
@@ -90,6 +93,11 @@ SECTIONS
         . = ALIGN(8);
         *(.d2bss .d2bss.*)
     } > D2SRAM
+
+    .d3bss (NOLOAD) : {
+        . = ALIGN(8);
+        *(.d3bss .d3bss.*)
+    } > D3SRAM
 
     .bss (NOLOAD) : {
         . = ALIGN(4);

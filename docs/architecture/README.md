@@ -65,7 +65,7 @@ The layers, from the top:
   blocking state and counters.
 - **Scheduler selection:** behind `VmSchedOps`, either the cooperative
   scheduler (one thread, round-robin quanta) or the preemptive one (a thread
-  for each VM, under `presched`). `GARBAGE_SCHED_MODE` picks it at build
+  for each VM, under `presched`; on a Cortex-M a task, switched by PendSV). `GARBAGE_SCHED_MODE` picks it at build
   time.
 - **Traps:** a trap goes to the system's `VmTrapHandler`, which resumes the
   VM or terminates it.
@@ -185,7 +185,6 @@ kinds of mount:
 ## Not built yet
 
 - The M4's firmware, and the channel between the cores.
-- The preemptive scheduler on a microcontroller (`docs/scheduler-mcu-port.md`).
 - The SD card driver.
 - The SHARED-region ownership check.
 - In the translator: float operations, register allocation, saving

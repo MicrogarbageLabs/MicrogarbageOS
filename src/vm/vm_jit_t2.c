@@ -65,13 +65,27 @@
 #include <string.h>
 
 static uint8_t *g_buf;
-static uint32_t g_size, g_used, g_epoch;       /* g_used: where the next block goes, in chunk g_cur */
-/* The code after the shared return and checks is four chunks, filled in
- * turn; when the next block won't fit, the oldest chunk's translations go
- * (vm_jit_next_chunk) and it's filled again. */
-#define CHUNKS 4u
-static uint32_t g_chunk[CHUNKS + 1], g_cur;    /* chunk i: g_chunk[i] .. g_chunk[i + 1] */
-/* Each linked exit, so evicting the chunk it goes to can put it back (the
+static uint32_t g_size, g_used, g_epoch;       /* g_used: where the next block goes, in slice g_cur */
+/* The code after the shared return and checks is slices of 4 KB (the last takes
+ * what's left over; of a small buffer, four of a quarter each), filled one
+ * after another. Once there's no free one, new blocks are refused, and the
+ * interpreter runs them: throwing old code out to make room costs more than
+ * that, since a program that doesn't fit wants it back at once. Now and then
+ * the slice where the least time went makes way (vm_jit_evict_coldest). */
+#define SLICE      4096u
+#define MAX_SLICES 32u
+static uint32_t g_slice[MAX_SLICES + 1], g_slices, g_cur;     /* slice i: g_slice[i] .. g_slice[i + 1] */
+static uint32_t g_span;                        /* a slice's size, but for the last */
+static uint32_t g_free, g_refused;             /* a bit for each free slice; blocks turned away */
+static uint32_t g_young;                       /* one for each begun since vm_jit_evict_coldest */
+static volatile uint16_t g_heat[MAX_SLICES];   /* how often vm_jit_break found it running, of late */
+uint32_t vm_jit_refused(void) { return g_refused; }
+static void found_in(uint32_t at) {            /* an offset in the buffer */
+    if (at < g_slice[0]) return;
+    const uint32_t i = (at - g_slice[0]) / g_span;
+    g_heat[i < g_slices ? i : g_slices - 1u]++;
+}
+/* Each linked exit, so evicting the slice it goes to can put it back (the
  * BL to g_link it was): where it is and where it goes, in halfwords from
  * the buffer's start, which reach 128 KB. */
 typedef struct {
@@ -95,18 +109,42 @@ void vm_jit_target(uint32_t pc, VmJitBlockFn to) {
 
 static void emit_ret(void);
 
+/* New code, or an exit changed, from p to end: before it runs. In cached RAM (on
+ * a Cortex-M7, any but the TCMs) it's written back from the data cache, and
+ * what the instruction cache had there goes. */
+static int g_cached;
+static void code_written(const void *p, const void *end) {
+#if defined(__thumb2__)
+#  if __ARM_ARCH_7EM__
+    if (g_cached) {
+        const uint32_t first = (uint32_t)(uintptr_t)p & ~31u, last = (uint32_t)(uintptr_t)end;
+        __asm__ volatile("dsb" ::: "memory");
+        for (uint32_t a = first; a < last; a += 32u) *(volatile uint32_t *)0xE000EF64u = a;    /* DCCMVAU */
+        __asm__ volatile("dsb" ::: "memory");
+        for (uint32_t a = first; a < last; a += 32u) *(volatile uint32_t *)0xE000EF58u = a;    /* ICIMVAU */
+    }
+#  endif
+    __asm__ volatile("dsb\n\tisb" ::: "memory");
+#else
+    (void)g_cached;
+#endif
+    (void)p; (void)end;
+}
+
 void vm_jit_set_code_buffer(void *buf, uint32_t size) {
     g_buf  = (uint8_t *)buf;
     if (size > MAX_BUF) size = MAX_BUF;
     g_size = buf ? size & ~3u : 0;
     g_used = 0;
     g_nlinks = 0;
+    const uint32_t at = (uint32_t)(uintptr_t)buf;
+    g_cached = at >= 0x00010000u && (at < 0x20000000u || at >= 0x20020000u);
     if (g_buf) emit_ret();
     vm_jit_targets_clear();
     vm_code_changed();                         /* the blocks pointing at the old code go too */
 }
 
-uint32_t vm_jit_room(void) { return g_buf ? g_chunk[g_cur + 1] - g_used : 0; }
+uint32_t vm_jit_room(void) { return g_buf ? g_slice[g_cur + 1] - g_used : 0; }
 int      vm_jit_enabled(void) { return g_buf != NULL; }
 void     vm_jit_reset(void) { if (g_buf) emit_ret(); g_epoch++; vm_jit_targets_clear(); g_nlinks = 0; }
 uint32_t vm_jit_epoch(void) { return g_epoch; }
@@ -355,10 +393,18 @@ static void emit_ret(void) {
     h[39] = 0xE8BDu; h[40] = 0x8FF0u;          /* POP.W {r4-r11, pc} */
     g_used = 84;
     emit_checks();
-    const uint32_t span = ((g_size - g_used) / CHUNKS) & ~3u;
-    for (uint32_t i = 0; i < CHUNKS; i++) g_chunk[i] = g_used + i * span;
-    g_chunk[CHUNKS] = g_size;
+    const uint32_t room = g_size - g_used;
+    g_slices = room / SLICE;
+    if (g_slices > MAX_SLICES - 1u) g_slices = MAX_SLICES - 1u;
+    g_span = SLICE;
+    if (g_slices < 4u) { g_slices = 4; g_span = (room / 4u) & ~3u; }
+    for (uint32_t i = 0; i < g_slices; i++) g_slice[i] = g_used + i * g_span;
+    g_slice[g_slices] = g_size;
     g_cur = 0;
+    g_free = ((1u << g_slices) - 1u) & ~1u;
+    g_young = 1u;
+    for (uint32_t i = 0; i < MAX_SLICES; i++) g_heat[i] = 0;
+    code_written(g_buf, g_buf + g_used);
 }
 static void b_ret(Em *e) {
     uint16_t *at = e->p;
@@ -409,9 +455,55 @@ uint32_t vm_jit_stopped(uintptr_t lr, uint32_t what, uint32_t *x, VmJitCtx *ctx)
     return rd32(b) + 2u * (uint32_t)(int32_t)off;
 }
 
+/* The run an interrupt handler may cut short, and what it took from it. */
+static VmJitCtx *volatile g_running;
+static volatile int32_t   g_taken;
+static volatile int       g_broken;            /* and the next run too, if there was none */
+
+void vm_jit_break(uint32_t *r1, uint32_t pc) {
+    const uint32_t at = pc - (uint32_t)(uintptr_t)g_buf;
+    g_broken = 1;
+    if (!g_running || !g_buf) return;
+    if (at < g_size) {
+        /* In a block, a check it called, or about to go to the first (the BX
+         * at the end of g_enter): r1 is the count. */
+        if (at >= (uint32_t)(uintptr_t)((uint8_t *)(g_ret + 15) - g_buf) || at == 18u) {
+            g_taken += (int32_t)*r1;
+            *r1 = 0;
+            found_in(at);
+            return;
+        }
+        if (at > 18u) return;                  /* in a shared return: it's over already */
+    }
+    g_taken += g_running->left;                /* on its way in: the count is still there */
+    g_running->left = 0;
+}
+
+void vm_jit_unbreak(void) { g_broken = 0; }
+
+int32_t vm_jit_taken(void) {
+    const int32_t n = g_taken;                 /* nothing is running: nobody adds to it */
+    g_taken = 0;
+    return n;
+}
+
 uint64_t vm_jit_run(VmJitBlockFn block, uint32_t *x, VmJitCtx *ctx) {
     typedef uint64_t (*Enter)(uint32_t *, VmJitCtx *, VmJitBlockFn);
+    g_running = ctx;
+    __asm__ volatile("" ::: "memory");
+    if (g_broken) {                            /* since the caller looked: it leaves at once */
+#if defined(__thumb2__)
+        __asm__ volatile("cpsid i" ::: "memory");
+#endif
+        g_taken += ctx->left;
+        ctx->left = 0;
+#if defined(__thumb2__)
+        __asm__ volatile("cpsie i" ::: "memory");
+#endif
+    }
     const uint64_t r = ((Enter)((uintptr_t)g_enter | 1u))(x, ctx, block);
+    g_running = NULL;
+    __asm__ volatile("" ::: "memory");
     const uint32_t what = (uint32_t)(r >> 32);
     if (what != VM_JIT_STEP && what != VM_JIT_NEXT) return r;
     return ((uint64_t)what << 32) | vm_jit_stopped((uint32_t)r, what, x, ctx);
@@ -419,45 +511,69 @@ uint64_t vm_jit_run(VmJitBlockFn block, uint32_t *x, VmJitCtx *ctx) {
 
 void vm_jit_link(uint32_t exit, VmJitBlockFn to) {
     uintptr_t at = (uintptr_t)exit, dst = (uintptr_t)to & ~(uintptr_t)1;
-    if (!g_buf || at < (uintptr_t)(g_buf + g_chunk[0]) || at + 4u > (uintptr_t)(g_buf + g_size) || (at & 1u)) return;
+    if (!g_buf || at < (uintptr_t)(g_buf + g_slice[0]) || at + 4u > (uintptr_t)(g_buf + g_size) || (at & 1u)) return;
     if (g_nlinks == MAX_LINKS) return;         /* no room to undo it: left as it is, to the interpreter */
     Link *l = &g_links[g_nlinks++];
     l->exit = (uint16_t)((at - (uintptr_t)g_buf) >> 1);
     l->to   = (uint16_t)((dst - (uintptr_t)g_buf) >> 1);
     bw_encode((uint16_t *)at, dst);
-#if defined(__thumb2__)
-    __asm__ volatile("dsb\n\tisb" ::: "memory");
-#endif
+    code_written((const void *)at, (const void *)(at + 4u));
 }
 
-/* Moves on to the next chunk, the oldest, and forgets what's there: the
- * exits elsewhere linked into it go back to returning to the
- * interpreter, the links from it are forgotten, and so are the jump
- * table's entries into it. Its range in *lo, *hi: the caller forgets the
- * blocks whose code it was. */
-void vm_jit_next_chunk(uintptr_t *lo, uintptr_t *hi) {
-    g_cur  = (g_cur + 1u) % CHUNKS;
-    g_used = g_chunk[g_cur];
-    const uint32_t a = (uint32_t)(uintptr_t)(g_buf + g_chunk[g_cur]);
-    const uint32_t b = (uint32_t)(uintptr_t)(g_buf + g_chunk[g_cur + 1]);
-    const uint32_t ha = g_chunk[g_cur] >> 1, hb = g_chunk[g_cur + 1] >> 1;
+int vm_jit_next_slice(void) {
+    if (!g_free) { g_refused++; return 0; }
+    g_cur = (uint32_t)__builtin_ctz(g_free);
+    g_free &= g_free - 1u;
+    g_young |= 1u << g_cur;
+    g_used = g_slice[g_cur];
+    return 1;
+}
+
+/* Forgets what's in slice i: the exits elsewhere linked into it go back to
+ * returning to the interpreter, the links from it are forgotten, and so are
+ * the jump table's entries into it. Its range in *lo, *hi: the caller forgets
+ * the blocks whose code it was. */
+static void evict(uint32_t s, uintptr_t *lo, uintptr_t *hi) {
+    const uint32_t a = (uint32_t)(uintptr_t)(g_buf + g_slice[s]);
+    const uint32_t b = (uint32_t)(uintptr_t)(g_buf + g_slice[s + 1]);
+    const uint32_t ha = g_slice[s] >> 1, hb = g_slice[s + 1] >> 1;
     uint32_t j = 0;
     for (uint32_t i = 0; i < g_nlinks; i++) {
         Link *l = &g_links[i];
         const int from_it = l->exit >= ha && l->exit < hb, to_it = l->to >= ha && l->to < hb;
-        if (to_it && !from_it)                 /* an exit elsewhere: as it was */
-            bl_encode((uint16_t *)g_buf + l->exit, (uintptr_t)g_link);
+        if (to_it && !from_it) {               /* an exit elsewhere: as it was */
+            uint16_t *const exit = (uint16_t *)g_buf + l->exit;
+            bl_encode(exit, (uintptr_t)g_link);
+            code_written(exit, exit + 2);
+        }
         if (!from_it && !to_it) g_links[j++] = *l;
     }
     g_nlinks = j;
     for (uint32_t i = 0; i < VM_JIT_TARGETS; i++)
         if (g_targets[i].code >= a && g_targets[i].code < b) { g_targets[i].pc = 1; g_targets[i].code = 0; }
     g_epoch++;                                 /* a link the interpreter had in mind may be into it */
-#if defined(__thumb2__)
-    __asm__ volatile("dsb\n\tisb" ::: "memory");
-#endif
+    if (s == g_cur) g_used = g_slice[s];       /* it goes on being filled, from its start */
+    else g_free |= 1u << s;
     *lo = a;
     *hi = b;
+}
+
+int vm_jit_evict_coldest(int wanted, uintptr_t *lo, uintptr_t *hi) {
+    static uint32_t next;                      /* in turn, if there are several */
+    uint32_t all = 0, best = MAX_SLICES;
+    for (uint32_t i = 0; i < g_slices; i++) all += g_heat[i];
+    for (uint32_t k = 0; wanted && g_buf && k < g_slices; k++) {
+        const uint32_t i = (next + k) % g_slices;
+        if (((g_free | g_young) >> i & 1u) || g_heat[i] > all / 100u) continue;
+        if (best == MAX_SLICES || g_heat[i] < g_heat[best]) best = i;
+    }
+    g_young = 0;
+    for (uint32_t i = 0; i < g_slices; i++) g_heat[i] = (uint16_t)(g_heat[i] / 2u);
+    if (best == MAX_SLICES) return 0;
+    evict(best, lo, hi);
+    g_heat[best] = 0;
+    next = best + 1u;
+    return 1;
 }
 
 /* ---- The register map: each block's own ----
@@ -807,11 +923,13 @@ VmJitBlockFn vm_jit_translate(const Decoded *ops, const uint32_t *pcs, uint32_t 
     const int flops_r9 = loop && flops && !guest[FLOPS_R - 4];
 
     uint16_t *const start = (uint16_t *)(g_buf + g_used);
-    Em e = { start, (uint16_t *)(g_buf + g_chunk[g_cur + 1]), 1 };   /* to the chunk's end */
-    Stop     stops[5 * VM_JIT_MAX + 1];        /* five an operation at most (a single's FMA), and frm's */
-    Slow     slows[VM_JIT_MAX];
-    Side     sides[VM_JIT_MAX];
-    struct { uint16_t flops; uint8_t written; } at[VM_JIT_MAX];   /* before each: flops not done, which of r4-r9 were written */
+    Em e = { start, (uint16_t *)(g_buf + g_slice[g_cur + 1]), 1 };   /* to the slice's end */
+    /* Static: 5 KB, too much for a small task's stack, and the code buffer is
+     * one, so there's one translation at a time. */
+    static Stop stops[5 * VM_JIT_MAX + 1];     /* five an operation at most (a single's FMA), and frm's */
+    static Slow slows[VM_JIT_MAX];
+    static Side sides[VM_JIT_MAX];
+    static struct { uint16_t flops; uint8_t written; } at[VM_JIT_MAX];   /* before each: flops not done, which of r4-r9 were written */
     int      ns = 0, nsl = 0, nsi = 0, ended = 0;
     uint32_t flops_done = 0;
     uint16_t *loop_late = NULL;                /* a loop's branch when there's no time for another turn */
@@ -1325,12 +1443,10 @@ VmJitBlockFn vm_jit_translate(const Decoded *ops, const uint32_t *pcs, uint32_t 
         if (e.ok) bcond_patch(stops[i].br, stops[i].cond, stub);
     }
 #undef STOP_DATA
-    if (!e.ok) { *full = 1; return NULL; }     /* not in what's left of the chunk */
+    if (!e.ok) { *full = 1; return NULL; }     /* not in what's left of the slice */
 
     uint32_t bytes = (uint32_t)((uint8_t *)e.p - (uint8_t *)start);
     g_used += (bytes + 3u) & ~3u;
-#if defined(__thumb2__)
-    __asm__ volatile("dsb\n\tisb" ::: "memory");              /* the new code, before it runs */
-#endif
+    code_written(start, e.p);
     return (VmJitBlockFn)((uintptr_t)start | 1u);              /* Thumb */
 }

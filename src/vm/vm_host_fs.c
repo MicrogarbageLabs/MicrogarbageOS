@@ -64,7 +64,7 @@ static inline int closedir(DIR *d) { (void)d; return 0; }
  * so vm_host_fs_spawn.c can use them too. The mutex storage has to
  * live in exactly one TU — here. */
 #if GARBAGE_SCHED_MODE == GARBAGE_SCHED_PREEMPTIVE
-pthread_mutex_t vm_host_fs_g_fs_mtx = PTHREAD_MUTEX_INITIALIZER;
+PreMutex vm_host_fs_g_fs_mtx = PRE_MUTEX_INIT;
 #endif
 
 /* ============================================================

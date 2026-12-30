@@ -339,6 +339,38 @@ static int tx_write(VmHostTransport *t, const void *buf, unsigned n) {
     return (int)n;
 }
 
+/* A console with no room: the VM sleeps and makes the same call again, whatever
+ * waking up left in a0. */
+static unsigned g_tx_room;
+static unsigned tx_room(VmHostTransport *t) { (void)t; return g_tx_room; }
+
+HXTEST(a_full_console_puts_the_vm_to_sleep) {
+    HXREQUIRE(fixture_init(false));
+    HXREQUIRE(vm_host_install_stdio(&g_sys));
+    VmHostTransport tx = { .write = tx_write, .room = tx_room };
+    vm_host_set_transport_for_vm(g_cpu.vm_id, &tx);
+    uint32_t text = put_string("hello", 256);
+    for (int printf_too = 0; printf_too < 2; printf_too++) {
+        uint32_t call = printf_too ? SYS_FORMAT_AND_WRITE : SYS_WRITE;
+        g_tx_len = 0;
+        g_tx_room = 4;
+        g_cpu.pc = 0x100;
+        invoke_syscall(call, 1, text, printf_too ? 0 : 5, 0, 0);
+        HXREQUIRE_EQ_INT(0, (int)g_tx_len);
+        HXREQUIRE_EQ_INT(BLOCK_SLEEP, (int)g_cpu.block_reason);
+        HXREQUIRE_EQ_INT(0xFC, (int)g_cpu.pc);
+        g_tx_room = VM_CONSOLE_ROOM;
+        g_cpu.block_reason = BLOCK_NONE;
+        g_cpu.pc = 0x100;
+        int32_t r = invoke_syscall(call, 0, text, printf_too ? 0 : 5, 0, 0);     /* a0 is lost */
+        HXREQUIRE_EQ_INT(5, r);
+        HXREQUIRE_EQ_STR("hello", g_tx_buf);
+        HXREQUIRE_EQ_INT(BLOCK_NONE, (int)g_cpu.block_reason);
+        HXREQUIRE_EQ_INT(-(int32_t)VM_EBADF, invoke_syscall(call, 0, text, printf_too ? 0 : 5, 0, 0));
+    }
+    vm_host_set_transport_for_vm(g_cpu.vm_id, NULL);
+}
+
 /* printf goes to the VM's transport, as SYS_WRITE does, not to the
  * host's stdout: a --tcp or --pty session's client sees it. */
 HXTEST(format_and_write_uses_vm_transport) {

@@ -98,6 +98,7 @@ enum { GPIO_MODE_INPUT, GPIO_MODE_OUTPUT, GPIO_MODE_AF, GPIO_MODE_ANALOG };
 #define USART_CR1_RE    (1u << 2)
 #define USART_CR1_TE    (1u << 3)
 #define USART_CR1_RXNEIE (1u << 5)
+#define USART_CR1_TXEIE (1u << 7)
 #define USART_ISR_ORE   (1u << 3)             /* overrun; cleared through ICR */
 #define USART_ISR_RXNE  (1u << 5)
 #define USART_ISR_TXE   (1u << 7)

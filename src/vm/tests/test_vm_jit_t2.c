@@ -64,14 +64,14 @@ static uint8_t *setup(void) {
     return b;
 }
 
-HXTEST(evicting_a_chunk_puts_back_the_exits_linked_into_it) {
+HXTEST(evicting_a_slice_puts_back_the_exits_linked_into_it) {
     if (!setup()) return;
     const Decoded blk[] = { OP(DOP_ADDI, 10, 10, 0, 1), OP(DOP_JAL, 32, 0, 0, 0x100) };
     int full;
     uintptr_t lo, hi;
-    VmJitBlockFn a = translate(blk, 2, 0x100, &full);         /* chunk 0 */
+    VmJitBlockFn a = translate(blk, 2, 0x100, &full);         /* slice 0 */
     HXREQUIRE(a != NULL);
-    vm_jit_next_chunk(&lo, &hi);                                      /* chunk 1 */
+    HXREQUIRE(vm_jit_next_slice());                                   /* slice 1 */
     VmJitBlockFn b = translate(blk, 2, 0x200, &full);
     HXREQUIRE(b != NULL);
     uint16_t *exit = find_exit(b, 0x304);                             /* its JAL's */
@@ -82,17 +82,23 @@ HXTEST(evicting_a_chunk_puts_back_the_exits_linked_into_it) {
     vm_jit_target(0x100, a);
     HXREQUIRE_EQ_INT(0x100, (int)vm_jit_targets()[(0x100 >> 1) & 255].pc);
 
-    vm_jit_next_chunk(&lo, &hi);                                      /* 2, 3: a stays */
-    vm_jit_next_chunk(&lo, &hi);
+    HXREQUIRE(vm_jit_next_slice() && vm_jit_next_slice());            /* 2, 3: a stays */
+    const uint32_t refused = vm_jit_refused();
+    HXREQUIRE(!vm_jit_next_slice());                                  /* and that's all of them */
+    HXREQUIRE_EQ_INT(1, (int)(vm_jit_refused() - refused));
+    HXREQUIRE(!vm_jit_evict_coldest(1, &lo, &hi));                    /* all of them new */
+    HXREQUIRE(!vm_jit_evict_coldest(0, &lo, &hi));                    /* none wanted */
     HXREQUIRE(exit[0] != o0 || exit[1] != o1);
-    vm_jit_next_chunk(&lo, &hi);                                      /* 0: a goes */
+    HXREQUIRE(vm_jit_evict_coldest(1, &lo, &hi));                     /* 0: a goes */
     HXREQUIRE((uintptr_t)a >= lo && (uintptr_t)a < hi);
     HXREQUIRE_EQ_INT(o0, exit[0]);                                    /* b's exit as it was */
     HXREQUIRE_EQ_INT(o1, exit[1]);
     HXREQUIRE_EQ_INT(1, (int)vm_jit_targets()[(0x100 >> 1) & 255].pc);   /* the table's entry gone */
+    HXREQUIRE(vm_jit_next_slice());                                   /* and there's room again */
+    HXREQUIRE_EQ_INT((int)((uintptr_t)a & ~(uintptr_t)1), (int)((uintptr_t)translate(blk, 2, 0x100, &full) & ~(uintptr_t)1));
 }
 
-HXTEST(a_full_chunk_says_so_and_writes_nothing_past_the_buffer) {
+HXTEST(a_full_slice_says_so_and_writes_nothing_past_the_buffer) {
     uint8_t *buf = setup();
     if (!buf) return;
     Decoded big[32];                                  /* loads and stores: their general paths make it long */
@@ -106,13 +112,15 @@ HXTEST(a_full_chunk_says_so_and_writes_nothing_past_the_buffer) {
     for (int g = 0; g < GUARD / 4; g++) guard[g] = 0xDEADBEEFu;
     int full = 0, made = 0;
     uintptr_t lo, hi;
-    for (int lap = 0; lap < 12; lap++) {              /* round the chunks three times, each filled */
+    for (int lap = 0; lap < 12; lap++) {              /* round the slices three times, each filled */
         for (int n = 1; n <= 32; n++) {               /* every length, so the last one ends anywhere */
             VmJitBlockFn f = translate(big + 32 - n, (uint32_t)n, 0x400, &full);
             if (f) made++;
             else HXREQUIRE(full);
         }
-        vm_jit_next_chunk(&lo, &hi);
+        if (vm_jit_next_slice()) continue;
+        while (!vm_jit_evict_coldest(1, &lo, &hi)) {}      /* the new ones are spared once */
+        (void)vm_jit_next_slice();                        /* unless it was the one being filled */
     }
     HXREQUIRE(made > 12);
     for (int g = 0; g < GUARD / 4; g++) HXREQUIRE_EQ_INT((int)0xDEADBEEFu, (int)guard[g]);

@@ -690,6 +690,16 @@ VmStepResult vm_step(VmCpu *cpu, uint32_t budget, uint32_t *out_steps);
  * vm_step does. */
 VmStepResult vm_step_slice(VmCpu *cpu, uint32_t budget, uint32_t *out_steps);
 
+/* From an interrupt handler that interrupted a vm_step_slice: it returns at
+ * the start of the VM's next block of instructions, within a microsecond or so
+ * on a Cortex-M7, as if its budget were spent. r1 and pc are the interrupted
+ * code's, as the processor saved them; r1 may be changed. Only in a build with
+ * VM_STEP_BREAK, which the preemptive scheduler on a Cortex-M is. */
+void vm_step_break(uint32_t *r1, uint32_t pc);
+/* The next slices run to their end again. Before the point from which a break
+ * is wanted, or one just after that point would be lost. */
+void vm_step_unbreak(void);
+
 /* ============================================================
  *  Memory access helpers (public — for ECALL handlers, debuggers,
  *  and tests; the dispatcher uses internal inlined versions)

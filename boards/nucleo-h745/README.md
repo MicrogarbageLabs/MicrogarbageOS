@@ -10,15 +10,18 @@ audio) on the M4.
 ## What runs so far
 
 `cm7/` is the M7's program. The green LED (LD1) blinks as a heartbeat.
-Microgarbage OS's shell runs in a VM on the board's own USB port (CN13):
-open the port in a terminal (PuTTY, or `picocom /dev/ttyACM0`) and it
-starts:
+Microgarbage OS's shell runs in a VM on each of its two serial ports,
+**both at once**: the board's own USB port (CN13), fast, and the UART
+(the onboard ST-LINK's serial port, CN1, or a USB-serial adapter; the
+pins are below), at 115200. Open one in a terminal (PuTTY, or
+`picocom /dev/ttyACM0`), or both. CN13's starts when the port opens, and
+the UART's at reset, so press Enter there for a prompt:
 
 ```
 Microgarbage OS on the Nucleo-H745ZI-Q
 Cortex-M7 at 400 MHz (buses 200 and 100 MHz) from the ST-LINK's 8 MHz, chip 0x450 rev 0x2003
-The OS shell runs on the USB serial port (CN13): help there for its commands.
-The board's own commands: help, once the OS shell exits (or on the ST-LINK's serial port and RTT).
+There's an OS shell on each serial port, USB (CN13) and the UART: help for its commands.
+The board's own commands: help, once the OS shell exits (or on RTT).
 VM shell -- type 'help' for commands
 [/td0]
 $ ls /host
@@ -35,14 +38,13 @@ two disks: **/td0**, a 64 KB RAM disk to write on, and **/host**, the
 programs built into the firmware (car, count, fire, fsdemo, hello,
 libcdemo, memdemo, snake, tiledemo, tuidemo, and the benchmarks:
 coremark, linpack, linpacks, whetstone, fputest), copied at boot to a
-second RAM disk of 224 KB. Both are trashfs, in D2's SRAM, and both
-start over at reset. A program the shell runs gets its own VM, copied
+second RAM disk of 220 KB. Both are trashfs, the same two for both
+shells, and both start over at reset. A program the shell runs gets its own VM, copied
 to RAM. audiotest and musicplayer are left out: no sound yet.
 
-`exit` leaves the OS shell for the board's command line on CN13, and
-`vm shell` brings it back; reopening the port starts it too, if it
-isn't still running. The board's command line is always on the onboard
-ST-LINK's serial port (CN1) and RTT:
+`exit` leaves the OS shell for the board's command line on that port, and
+`vm shell` brings it back; reopening CN13 starts it too, if it isn't
+still running. The board's command line is always on RTT:
 
 ```
 > info
@@ -53,8 +55,55 @@ up 16.376 s
 ```
 
 The commands: `help`, `info`, `led green|yellow|red on|off|toggle`,
-`usb` (the link's state), `vm NAME`, `mem`, `bench NAME` (a benchmark
+`usb` (the link's state), `vm NAME [usb|uart]`, `stop [usb|uart]` (ends
+what runs on a port, or on both), `mem`, `tasks`, `bench NAME` (a benchmark
 natively, below) and `reset`.
+
+**Two ports at once:** each shell runs its own programs, full-screen ones
+too (`cm7/vmhost.c`). The ports don't hold each other up: a program whose
+port is full sleeps until there's room (`room` in
+`include/vm/vm_host_transport.h`), and the other one runs. With
+fire.elf on both, CN13's still gets its 180 KB a second and the UART's
+gets all of its 11.5 KB. What they share is the M7's time: CoreMark on
+CN13 gives 613, and about 580 with fire.elf on the UART. CoreMark on both
+gives 298 each, nearly half of what one gets.
+
+**Where translated code goes:** into the ITCM's 63 KB, the fastest place, in
+15 slices of 4 KB that all the VMs share. CoreMark fills 12, Whetstone 8,
+Linpack 4, fire.elf 2. Once they're full they stay as they are, and what
+doesn't fit is interpreted: throwing old code out to make room was slower,
+since a program that doesn't fit wants it back at once. Once a second, if
+anything didn't fit, the slice where the least time went makes way, for
+programs that go on to other code (`vm_jit_make_room`).
+
+When 8 blocks haven't fitted, all of it moves to 128 KB of AXI SRAM, the
+screen's two buffers, while no viewer is connected (`place_code` in
+`cm7/vmhost.c`): 31 slices, a twentieth slower. It goes back when a program
+ends, and at once when a viewer connects. Kept to the ITCM, as then, two
+CoreMarks get 272 each. `tasks` says where the code is.
+
+**The tasks:** this is the preemptive scheduler
+(`src/vm/presched_cortexm.c`, [docs/scheduler-mcu-port.md](../../docs/scheduler-mcu-port.md)).
+Each VM is a task with a stack of its own, and so is the board's main loop,
+one priority above them. SysTick takes turns among equals each millisecond,
+and PendSV switches at any instruction of the native code: a long system
+call, or the board's own `bench coremark`, holds nobody up (natively it
+gives 1641 with fire.elf running on both ports, where it used to stop
+them). Translated and interpreted guest code is left at the end of the
+block it's in. `tasks` says what each has had of the processor since the
+last time, what's left of its stack, and how long after a tick the main
+loop goes on:
+
+| Running | On average | At most |
+|---|---|---|
+| Nothing | 1.9 us | 2.0 us |
+| fire.elf on both ports | 2.2 us | 5.3 us |
+| fputest.elf, then linpack.elf | 6.7 us | 38 us |
+| coremark.elf on both ports | 4.5 us | 5.7 us |
+| Programs starting, their code being translated | 3 to 11 us | 180 us |
+
+The long ones are blocks being translated, which isn't interrupted by
+another task (interrupts are still served at once).
 
 **A screen and a keyboard over USB:** the board has neither, but CN13 can
 be both. The viewer in `examples/09_display` opens the port instead of a
@@ -75,7 +124,8 @@ in `/host`, on a terminal drawn on the screen. `--port=/dev/ttyACM0`, or
 finds it. A terminal gets the shell as before: the viewer begins with a
 hello, and only then does the port change (`cm7/lcdlink.c`; the bytes are
 in `include/gfx/display_link.h`). **What was running on CN13 ends** when
-the viewer connects, and the viewer's program when its window closes.
+the viewer connects, and the viewer's program when its window closes. The
+UART's shell carries on through both.
 
 The screen is up to 320x240 in 8 bits (colour or grey), or some 640x480
 in 1. Only what changed is sent, compressed: demo.elf at 320x240 in
@@ -83,13 +133,13 @@ colour runs at its 60 frames a second, on 160 KB a second of USB. The
 guests see an ordinary display and keyboard, so they'll run the same on a
 real panel.
 
-**The VMs:** the firmware links the library (`microgarbage-cm7`) and
+**The VMs:** the firmware links the library (`microgarbage-cm7-presched`) and
 builds the guests into flash (`cm7/vmhost.c`, `cm7/guests.c`). `vm NAME`
-starts one on CN13: `shell`, or a program straight from flash (`vm
-snake`). Their console is the USB serial port (`cm7/vm_console.c`);
-while a guest runs, what's typed on CN13 goes to it. `mem` shows where
-the memory went, the disks included, and how fast the VMs ran since
-the last `mem`. Up to 3 VMs, each with 16 KB for its data, heap and
+starts one on the port it's typed on (from RTT, CN13), `vm NAME uart` on
+the UART: `shell`, or a program straight from flash (`vm snake`). The port
+is its console (`cm7/vm_console.c`); while a guest runs there, what's
+typed goes to it. `mem` shows where
+the memory went, the disks included, and `tasks` how fast the VMs run. Up to 4 VMs, two shells and a program each, each with 16 KB for its data, heap and
 stack; a program's code, and its constants, can be 16 KB each too (the
 slab's largest block), or the shell says "not enough memory".
 
@@ -103,7 +153,7 @@ as on Linux and Windows.
 
 | Benchmark | This board, in a VM | This board, native | A desktop PC, in a VM (x86-64, Linux) |
 |---|---|---|---|
-| CoreMark (integer) | 600 CoreMark/s (56.7 interpreted) | 1867 CoreMark/s (3x) | 795 CoreMark/s |
+| CoreMark (integer) | 613 CoreMark/s (56.7 interpreted) | 1867 CoreMark/s (3x) | 795 CoreMark/s |
 | LINPACK n=32, double | 13.7 MFLOPS (1.24 interpreted) | 43.7 MFLOPS (3x) | 20 MFLOPS |
 | LINPACK n=32, single | 14.7 MFLOPS (1.23 interpreted) | 84.1 MFLOPS (6x) | 20 MFLOPS |
 | Whetstone | 62.6 MWIPS (11.3 interpreted) | 353 MWIPS (6x) | 210 MWIPS |
@@ -129,11 +179,11 @@ VM (the program, hxuui, and its system calls):
 
 | | 128x64, 1-bit: native + VM | 320x240, 1-bit | 320x240, 8-bit | 320x240, grey |
 |---|---|---|---|---|
-| Left alone | 0 + 0.28% | 0 + 0.28% | 0 + 0.28% | 0 + 0.28% |
-| Arrows in a list, 10 a second | 0.06 + 0.39% | 0.59 + 0.39% | 0.94 + 0.39% | 0.98 + 0.39% |
-| Opening and closing pages, 4 a second | 0.03 + 0.69% | 0.34 + 0.70% | 0.53 + 0.70% | 0.62 + 0.70% |
-| Typing, 10 a second | 0.04 + 0.52% | 0.11 + 0.52% | 0.16 + 0.53% | 0.18 + 0.53% |
-| A moving trace, 60 frames a second | 0.57 + 1.80% | 5.91 + 4.00% | 7.40 + 4.02% | 7.53 + 4.02% |
+| Left alone | 0 + 0.21% | 0 + 0.21% | 0 + 0.21% | 0 + 0.21% |
+| Arrows in a list, 10 a second | 0.07 + 0.32% | 0.59 + 0.33% | 0.95 + 0.33% | 0.98 + 0.33% |
+| Opening and closing pages, 4 a second | 0.04 + 0.63% | 0.34 + 0.64% | 0.53 + 0.64% | 0.62 + 0.65% |
+| Typing, 10 a second | 0.04 + 0.46% | 0.11 + 0.46% | 0.16 + 0.47% | 0.18 + 0.47% |
+| A moving trace, 60 frames a second | 0.57 + 1.85% | 5.93 + 4.25% | 7.41 + 4.28% | 7.54 + 4.28% |
 
 The 1-bit panel's pixels are made four at a time, from a table; one at a
 time, a whole screen of them took 1615 microseconds. Its letters are
@@ -156,7 +206,7 @@ in columns (an SSD1306) needs them turned first.
 **Native:** the board's command line runs the same benchmarks compiled
 for the M7 itself, at -O2: `bench coremark`, `bench linpack`, `bench
 linpacks`, `bench whetstone` or `bench all`, which runs `bench lcd` too
-(`exit` the OS shell first, or use the ST-LINK's serial port or RTT). They're built from the same
+(on RTT, or `exit` the OS shell first; `bench lcd` needs both ports' guests ended: `stop`). They're built from the same
 sources as the VM's programs (`bench/nbench.hxproj`), Whetstone with the
 same math library, and print the same hashes: the M7's FPU and the VM's
 floating point agree to the bit. fputest has no native build: it's
@@ -306,14 +356,17 @@ cache is in DTCM anyway (`.dtcmbss`), out of the data cache's way.
   (and says why) if the supply was already set otherwise since power-on,
   or if any step's ready bit never comes.
 - **Memory:** code in flash bank 1, data and the stack in DTCM, and the
-  interpreter's 52 KB block cache. In AXI
-  SRAM, the library's bss, the VMs' slabs (176 KB), the screen's two
-  buffers and letters (158 KB, for the viewer or `bench lcd`) and its
-  terminal's text (27 KB), together 469 KB, then the heap. D2's SRAM (288 KB) holds the two RAM disks
-  (`cm7/h745_cm7.ld`); its clocks are off after reset.
+  interpreter's 52 KB block cache, and the tasks' stacks (8 KB for the main
+  loop, 6 KB for each VM; the interrupts have 4 KB). In AXI SRAM, the
+  library's bss, the VMs' slabs (220 KB for 4 of them), the screen's two
+  buffers and letters (158 KB, for the viewer or `bench lcd`, and else for
+  translated code that the ITCM is too small for) and its
+  terminal's text (27 KB), together 485 KB, then the heap (27 KB). D2's SRAM (288 KB)
+  holds /host and two full-screen programs' screens (66 KB), and D3's
+  (64 KB) holds /td0 (`cm7/h745_cm7.ld`); D2's clocks are off after reset.
 - **The platform layer:** SysTick counts milliseconds, at the core's clock, for
-  `host_platform_monotonic_ms`, and `host_platform_sleep_ms` sleeps with
-  WFI (`cm7/board.c`).
+  `host_platform_monotonic_ms`, and `host_platform_sleep_ms` lets the other
+  tasks run (`cm7/board.c`).
 - **USB:** a CDC ACM serial device (`cm7/usb_cdc.c`), full speed, on
   the USB2 OTG_FS core and its internal PHY, which CN13 is wired to.
   Its 48 MHz comes from PLL3 off the ST-LINK's 8 MHz, or without
@@ -341,7 +394,7 @@ Both link Microgarbage OS's library for the M7, and build in the guests
 from examples/05_shell, so build those first:
 
 ```sh
-hxide build release -t cm7                                   # in the top folder
+hxide build release -t cm7-presched                          # in the top folder
 (cd examples/05_shell && hxide build release -t shell)
 examples/common/get-hxuui.sh                                 # once
 (cd examples/05_shell/host_files_src && hxide build release --all-targets)

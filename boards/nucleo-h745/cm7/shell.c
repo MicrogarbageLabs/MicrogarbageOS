@@ -1,7 +1,7 @@
 /* ============================================================
  *  shell.c — see shell.h. A line editor (backspace, Ctrl-C; arrow keys
- *  are ignored) and a table of commands. Output goes through printf,
- *  so to every console.
+ *  are ignored) for each console, and a table of commands. Output goes
+ *  through printf, to the console the command came from.
  *  Public domain (CC0). No warranty.
  * ============================================================ */
 #include "shell.h"
@@ -17,10 +17,17 @@
 
 enum { LINE_MAX = 80, ARGS_MAX = 4 };
 
-static char     g_line[LINE_MAX];
-static unsigned g_len;
-static int      g_escape;                  /* inside an escape sequence: 1 after ESC, 2 after ESC [ */
-static char     g_last;
+typedef struct {
+    char     line[LINE_MAX];
+    unsigned len;
+    int      escape;                       /* inside an escape sequence: 1 after ESC, 2 after ESC [ */
+    char     last;
+} Editor;
+static Editor       g_editor[3];
+static ShellConsole g_from;                /* the running command's */
+
+static const char *const k_ports[VM_PORTS] = { "usb", "uart" };
+static const char *const k_port_names[VM_PORTS] = { "the USB serial port (CN13)", "the UART" };
 
 typedef struct {
     const char *name, *args, *help;
@@ -77,14 +84,36 @@ static void cmd_reset(int argc, char **argv) {
     for (;;) {}
 }
 
+/* The port that's named, or else the one it's typed on (from RTT, CN13); or -1. */
+static int port_named(const char *name) {
+    if (!name) return g_from == SHELL_UART ? VM_UART : VM_USB;
+    for (int p = 0; p < VM_PORTS; p++)
+        if (!strcmp(name, k_ports[p])) return p;
+    return -1;
+}
+
 static void cmd_vm(int argc, char **argv) {
-    if (argc != 2) {
-        printf("usage: vm %s\n", vmhost_guests());
+    int port = argc == 2 || argc == 3 ? port_named(argc == 3 ? argv[2] : NULL) : -1;
+    if (port < 0) {
+        printf("usage: vm %s [usb|uart]\n", vmhost_guests(VM_USB));
         return;
     }
-    const char *err = vmhost_start(argv[1]);
+    const char *err = vmhost_start((VmPort)port, argv[1]);
     if (err) printf("vm: %s\n", err);
-    else printf("%s is running, on the USB serial port (CN13)\n", argv[1]);
+    else printf("%s is running, on %s\n", argv[1], k_port_names[port]);
+}
+
+static void cmd_stop(int argc, char **argv) {
+    int port = argc == 2 ? port_named(argv[1]) : -1;
+    if (argc > 2 || (argc == 2 && port < 0)) {
+        printf("usage: stop [usb|uart]\n");
+        return;
+    }
+    for (int p = 0; p < VM_PORTS; p++) {
+        if ((port >= 0 && port != p) || !vmhost_busy((VmPort)p)) continue;
+        vmhost_stop((VmPort)p);
+        printf("ended what ran on %s\n", k_port_names[p]);
+    }
 }
 
 /* The OS shell's benchmarks, built natively (bench/nbench.hxproj) from
@@ -120,13 +149,20 @@ static void cmd_mem(int argc, char **argv) {
     vmhost_print_memory();
 }
 
+static void cmd_tasks(int argc, char **argv) {
+    (void)argc; (void)argv;
+    vmhost_print_tasks();
+}
+
 static const Command k_commands[] = {
     { "help",  "",                        "this list",                       cmd_help },
     { "info",  "",                        "the chip, its clocks and uptime", cmd_info },
     { "led",   "green|yellow|red on|off|toggle", "an LED (green is the heartbeat)", cmd_led },
     { "usb",   "",                        "the USB serial link",             cmd_usb },
-    { "vm",    "NAME",                    "run a built-in guest in a VM",    cmd_vm },
+    { "vm",    "NAME [usb|uart]",         "run a built-in guest in a VM, here or on that port", cmd_vm },
+    { "stop",  "[usb|uart]",              "end the guests on that port, or on both", cmd_stop },
     { "mem",   "",                        "the memory, and the VMs' share",  cmd_mem },
+    { "tasks", "",                        "the tasks' share of the processor since the last time, and their stacks", cmd_tasks },
     { "bench", "coremark|linpack|linpacks|whetstone|lcd|all",
                                           "a benchmark natively, to compare with the VM's; lcd: a small screen's interface", cmd_bench },
     { "reset", "",                        "restart the chip",                cmd_reset },
@@ -139,10 +175,10 @@ static void cmd_help(int argc, char **argv) {
                k_commands[i].args, k_commands[i].help);
 }
 
-static void run_line(void) {
+static void run_line(char *line) {
     char *argv[ARGS_MAX + 1];
     int   argc = 0;
-    for (char *p = strtok(g_line, " \t"); p && argc <= ARGS_MAX; p = strtok(NULL, " \t"))
+    for (char *p = strtok(line, " \t"); p && argc <= ARGS_MAX; p = strtok(NULL, " \t"))
         argv[argc++] = p;
     if (!argc) return;
     for (size_t i = 0; i < sizeof k_commands / sizeof k_commands[0]; i++) {
@@ -154,43 +190,56 @@ static void run_line(void) {
     printf("%s: no such command (try help)\n", argv[0]);
 }
 
-void shell_prompt(void) {
+static const unsigned k_consoles[] = {
+    [SHELL_USB] = CONSOLE_USB, [SHELL_RTT] = CONSOLE_RTT, [SHELL_UART] = CONSOLE_UART,
+};
+
+void shell_prompt(ShellConsole to) {
+    board_console_to(k_consoles[to]);
     board_console_write("> ", 2);
+    board_console_to(CONSOLE_RTT);
 }
 
 void shell_input(ShellConsole from, char c) {
-    (void)from;
-    if (g_escape == 1) {
-        g_escape = (c == '[' || c == 'O') ? 2 : 0;
+    Editor *e = &g_editor[from];
+    if (e->escape == 1) {
+        e->escape = (c == '[' || c == 'O') ? 2 : 0;
         return;
     }
-    if (g_escape == 2) {                   /* ends at its final byte, @ to ~ */
-        if (c >= 0x40 && c <= 0x7E) g_escape = 0;
+    if (e->escape == 2) {                  /* ends at its final byte, @ to ~ */
+        if (c >= 0x40 && c <= 0x7E) e->escape = 0;
         return;
     }
-    char last = g_last;
-    g_last = c;
+    char last = e->last;
+    e->last = c;
+    board_console_to(k_consoles[from]);
     if (c == 0x1B) {
-        g_escape = 1;
+        e->escape = 1;
     } else if (c == '\n' && last == '\r') {
         /* the second half of a \r\n */
     } else if (c == '\r' || c == '\n') {
         board_console_write("\n", 1);
-        g_line[g_len] = 0;
-        run_line();
-        g_len = 0;
-        shell_prompt();
+        e->line[e->len] = 0;
+        e->len = 0;
+        g_from = from;
+        vmhost_among_guests(true);         /* a benchmark isn't to stop the VMs */
+        run_line(e->line);
+        vmhost_among_guests(false);
+        /* It may have given this port to a guest. */
+        if (!(from == SHELL_USB && vmhost_busy(VM_USB)) && !(from == SHELL_UART && vmhost_busy(VM_UART)))
+            shell_prompt(from);
     } else if (c == 0x08 || c == 0x7F) {   /* backspace */
-        if (g_len) {
-            g_len--;
+        if (e->len) {
+            e->len--;
             board_console_write("\b \b", 3);
         }
     } else if (c == 0x03) {                /* Ctrl-C */
         board_console_write("^C\n", 3);
-        g_len = 0;
-        shell_prompt();
-    } else if (c >= 0x20 && c <= 0x7E && g_len < LINE_MAX - 1) {
-        g_line[g_len++] = c;
+        e->len = 0;
+        shell_prompt(from);
+    } else if (c >= 0x20 && c <= 0x7E && e->len < LINE_MAX - 1) {
+        e->line[e->len++] = c;
         board_console_write(&c, 1);
     }
+    board_console_to(CONSOLE_RTT);
 }

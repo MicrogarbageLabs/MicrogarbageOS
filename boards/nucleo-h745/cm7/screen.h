@@ -12,6 +12,7 @@
 #include "input/input.h"
 
 #include <stdbool.h>
+#include <stdint.h>
 
 extern Display screen_display;
 extern Input   screen_input;
@@ -23,5 +24,9 @@ bool screen_open(const DisplayInfo *info, const DisplayBackend *backend, void *c
                  const InputLayout *layout);
 /* The guests have none: SYS_GFX_OPEN and SYS_INPUT_OPEN say so. */
 void screen_close(void);
+
+/* The buffers' memory, while there's no screen: for the translator (vmhost.c),
+ * until screen_open. NULL while there is one. */
+void *screen_spare(uint32_t *bytes);
 
 #endif /* BOARD_SCREEN_H */

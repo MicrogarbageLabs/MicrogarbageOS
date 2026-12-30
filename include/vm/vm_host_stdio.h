@@ -185,6 +185,17 @@ bool vm_host_stdio_set_raw_mode(bool enable);
  * future awareness. */
 int vm_host_stdio_read_bytes_nonblock(void *buf, unsigned cap);
 
+/* For the services that write to a VM's console, at the start of a call that
+ * may write about `bytes`. True: the console has no room for them (its
+ * transport's `room` says). The VM will make the same call again, asleep for
+ * a tick first, so the handler returns at once and changes nothing. */
+struct VmHostTransport;
+bool vm_host_console_wait(VmCpu *cpu, VmSystem *sys, struct VmHostTransport *t, unsigned bytes);
+
+/* First of all in a handler that calls that: the VM's a0 again, which waking
+ * up overwrote. */
+void vm_host_console_again(VmCpu *cpu);
+
 /* ============================================================
  *  Windows-specific hooks (implemented in vm_host_stdio_win32.c).
  *

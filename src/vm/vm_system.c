@@ -446,6 +446,7 @@ static void handle_recv(VmCpu *cpu, void *system_p) {
                 cpu->regs[VM_REG_A0] = (uint32_t)woke_sender;
                 return;
             }
+            if (pc->stop[cpu->vm_id] >= 0) return;     /* the VM is being ended */
             if (timeout == UINT32_MAX) {
                 /* Wait indefinitely until a send wakes us. Sticky, so a
                  * send that races this park is not lost. We are truly
@@ -985,7 +986,7 @@ bool vm_system_init(VmSystem *sys, const VmSystemConfig *cfg) {
      * race across VM task threads), the zero-cost null locker for the
      * cooperative build. slab_init takes it by value, so build it now. */
 #if GARBAGE_SCHED_MODE == GARBAGE_SCHED_PREEMPTIVE
-    pthread_mutex_init(&sys->_slab_mtx, NULL);
+    pre_mutex_init(&sys->_slab_mtx);
     SlabLocker slab_lk = vm_pre_slab_locker(&sys->_slab_mtx);
 #else
     SlabLocker slab_lk = slab_null_locker;
@@ -1090,7 +1091,16 @@ bool vm_system_register_unload_hook(
  *  VM loading
  * ============================================================ */
 
-VmLoadVmResult vm_system_load_vm_with_mailbox(VmSystem *sys,
+/* The VMs' table, under the preemptive scheduler. */
+#if GARBAGE_SCHED_MODE == GARBAGE_SCHED_PREEMPTIVE
+static void vms_lock(void)   { vm_pre_lock(VM_LOCK_SYSTEM); }
+static void vms_unlock(void) { vm_pre_unlock(VM_LOCK_SYSTEM); }
+#else
+static void vms_lock(void)   {}
+static void vms_unlock(void) {}
+#endif
+
+static VmLoadVmResult load_stopped(VmSystem *sys,
                                                const void *elf_image,
                                                size_t elf_size,
                                                uint32_t data_region_size,
@@ -1107,6 +1117,7 @@ VmLoadVmResult vm_system_load_vm_with_mailbox(VmSystem *sys,
         result.code = VM_SYS_ERR_INVALID_ARG;
         return result;
     }
+    vms_lock();
 
     /* Resources to clean up on failure. We track them as we go
      * and unwind in reverse order in the error path. */
@@ -1191,6 +1202,7 @@ VmLoadVmResult vm_system_load_vm_with_mailbox(VmSystem *sys,
     }
 
     result.assigned_vm_id = assigned;
+    vms_unlock();
     return result;
 
 fail:
@@ -1218,7 +1230,37 @@ fail:
     }
     if (mbox_storage) slab_free(sys->local_slab, mbox_storage);
     if (cpu) slab_free(sys->local_slab, cpu);
+    vms_unlock();
     return result;
+}
+
+bool vm_system_start_vm(VmSystem *sys, uint16_t vm_id) {
+#if GARBAGE_SCHED_MODE == GARBAGE_SCHED_PREEMPTIVE
+    return sys && vm_pre_start(&sys->_pre, vm_id);
+#else
+    return sys && vm_id < VM_SCHED_MAX_VMS && sys->vms[vm_id];
+#endif
+}
+
+VmLoadVmResult vm_system_load_vm_with_mailbox(VmSystem *sys, const void *elf_image, size_t elf_size,
+                                               uint32_t data_region_size, VmBacking code_backing,
+                                               VmBacking rodata_backing, uint16_t mailbox_slot_size,
+                                               uint16_t mailbox_depth) {
+    VmLoadVmResult r = load_stopped(sys, elf_image, elf_size, data_region_size, code_backing,
+                                    rodata_backing, mailbox_slot_size, mailbox_depth);
+    if (r.code == VM_SYS_OK && !vm_system_start_vm(sys, (uint16_t)r.assigned_vm_id)) {
+        (void)vm_system_unload_vm(sys, (uint16_t)r.assigned_vm_id);
+        r.code = VM_SYS_ERR_FULL;
+        r.assigned_vm_id = -1;
+    }
+    return r;
+}
+
+VmLoadVmResult vm_system_load_vm_stopped(VmSystem *sys, const void *elf_image, size_t elf_size,
+                                         uint32_t data_region_size, VmBacking code_backing,
+                                         VmBacking rodata_backing) {
+    return load_stopped(sys, elf_image, elf_size, data_region_size, code_backing, rodata_backing,
+                        sys->config.default_mailbox_slot_size, sys->config.default_mailbox_depth);
 }
 
 VmLoadVmResult vm_system_load_vm(VmSystem *sys,
@@ -1248,8 +1290,9 @@ bool vm_system_unload_vm(VmSystem *sys, uint16_t vm_id) {
     if (!sys) return false;
     if (vm_id >= VM_SCHED_MAX_VMS) return false;
 
+    vms_lock();
     VmCpu *cpu = sys->vms[vm_id];
-    if (!cpu) return false;
+    if (!cpu) { vms_unlock(); return false; }
 
     /* Ensure the VM won't be stepped further (defensive — most
      * callers will already have observed the halt). */
@@ -1257,12 +1300,22 @@ bool vm_system_unload_vm(VmSystem *sys, uint16_t vm_id) {
 
     /* Invoke registered unload hooks. They run BEFORE region/slab
      * teardown so a hook that needs to peek at the VM's regions
-     * can still do so. */
-    for (uint8_t hi = 0; hi < sys->unload_hook_count; hi++) {
+     * can still do so. The last registered goes first: the TUI's
+     * restores the VM's terminal before the console's, registered
+     * earlier, forgets which one it was. */
+#if GARBAGE_SCHED_MODE == GARBAGE_SCHED_PREEMPTIVE
+    vm_pre_lock(VM_LOCK_TUI);
+    vm_pre_lock(VM_LOCK_SCREEN);
+#endif
+    for (uint8_t hi = sys->unload_hook_count; hi-- > 0; ) {
         if (sys->unload_hooks[hi]) {
             sys->unload_hooks[hi](vm_id, sys->unload_hook_userdata[hi]);
         }
     }
+#if GARBAGE_SCHED_MODE == GARBAGE_SCHED_PREEMPTIVE
+    vm_pre_unlock(VM_LOCK_SCREEN);
+    vm_pre_unlock(VM_LOCK_TUI);
+#endif
 
     /* Walk regions and free any that came from the local slab.
      * We try to free every region's base pointer; the slab's
@@ -1320,6 +1373,7 @@ bool vm_system_unload_vm(VmSystem *sys, uint16_t vm_id) {
     /* Zero the mailbox so a future load gets a clean slot. */
     memset(&sys->mailboxes[vm_id], 0, sizeof(sys->mailboxes[vm_id]));
 
+    vms_unlock();
     return true;
 }
 
@@ -1404,19 +1458,26 @@ static void vm_system_reap_halted_children(VmSystem *sys) {
     }
 }
 
+bool vm_system_stop_child_of(VmSystem *sys, uint16_t parent, uint8_t exit_code) {
+    if (!sys || !sys->sched || parent >= VM_SCHED_MAX_VMS) return false;
+    VmCpu *p = sys->vms[parent];
+    if (!p || p->halted || p->block_reason != BLOCK_ON_CHILD) return false;
+    uint16_t cid = p->block_child_vm;
+    VmCpu *child = cid < VM_SCHED_MAX_VMS ? sys->vms[cid] : NULL;
+    if (!child || child->halted || child->block_reason == BLOCK_ON_CHILD) return false;
+#if GARBAGE_SCHED_MODE == GARBAGE_SCHED_PREEMPTIVE
+    vm_pre_stop(&sys->_pre, cid, exit_code);
+#else
+    child->regs[VM_REG_A0] = exit_code;
+    child->trap_cause = TRAP_HALT;
+    vm_sched_halt(sys->sched, cid);         /* and the next step reaps it */
+#endif
+    return true;
+}
+
 bool vm_system_stop_child(VmSystem *sys, uint8_t exit_code) {
-    if (!sys || !sys->sched) return false;
-    for (uint16_t pid = 0; pid < VM_SCHED_MAX_VMS; pid++) {
-        VmCpu *p = sys->vms[pid];
-        if (!p || p->halted || p->block_reason != BLOCK_ON_CHILD) continue;
-        uint16_t cid = p->block_child_vm;
-        VmCpu *child = cid < VM_SCHED_MAX_VMS ? sys->vms[cid] : NULL;
-        if (!child || child->halted || child->block_reason == BLOCK_ON_CHILD) continue;
-        child->regs[VM_REG_A0] = exit_code;
-        child->trap_cause = TRAP_HALT;
-        vm_sched_halt(sys->sched, cid);     /* and the next step reaps it */
-        return true;
-    }
+    for (uint16_t pid = 0; pid < VM_SCHED_MAX_VMS; pid++)
+        if (vm_system_stop_child_of(sys, pid, exit_code)) return true;
     return false;
 }
 

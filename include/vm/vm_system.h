@@ -275,7 +275,7 @@ typedef struct {
     /* Mutex backing the shared/local slab locker under preemption.
      * Lives here (not in _pre) because slab_init takes its locker by
      * value before _pre is set up. */
-    pthread_mutex_t _slab_mtx;
+    PreMutex      _slab_mtx;
 #endif
 
     /* === Per-VM state ===
@@ -381,6 +381,16 @@ typedef struct {
     int            assigned_vm_id;   /* >= 0 on success, -1 on error */
 } VmLoadVmResult;
 
+/* As vm_system_load_vm, but it doesn't run until vm_system_start_vm: for what
+ * must be set first (its console: vm_host_set_transport_for_vm). Under the
+ * cooperative scheduler nothing runs before the next step anyway, and start
+ * does nothing. start is false if the preemptive one has no more tasks: then
+ * unload it. */
+VmLoadVmResult vm_system_load_vm_stopped(VmSystem *sys, const void *elf_image, size_t elf_size,
+                                         uint32_t data_region_size, VmBacking code_backing,
+                                         VmBacking rodata_backing);
+bool vm_system_start_vm(VmSystem *sys, uint16_t vm_id);
+
 /* Load a VM using the system's default mailbox shape.
  *
  *   sys:               the system
@@ -440,6 +450,9 @@ bool vm_system_unload_vm(VmSystem *sys, uint16_t vm_id);
  * that gets the user out of a program that won't end. Call it between
  * steps. False if there's no such VM. The cooperative scheduler only. */
 bool vm_system_stop_child(VmSystem *sys, uint8_t exit_code);
+
+/* The same, but only the program that VM `parent` waits for. */
+bool vm_system_stop_child_of(VmSystem *sys, uint16_t parent, uint8_t exit_code);
 
 /* Compute the local-region storage size needed to support the
  * given config. Use this to size the caller-provided buffer:

@@ -99,9 +99,10 @@ void vm_host_tui_set_output(VmTuiOutputFn fn, void *ctx) {
  *    MCU+SDRAM:  pool in external SDRAM section   (16 sessions, cheap)
  *    MCU bare:   static VmTuiSession pool[2];     (~222 KB internal)
  *
- *  If the host never calls set_pool, we fall back to a single
- *  built-in session (g_fallback_session) so single-shell demos
- *  work unchanged.
+ *  If the host never calls set_pool, there is a single built-in
+ *  session, so single-shell demos work unchanged. A build with
+ *  VM_TUI_OWN_SESSION=0 leaves it out, to save its 34 KB: then the
+ *  host must call set_pool first.
  *
  *  Session-to-VM binding: each session's owner_vm records which VM
  *  owns it. cur_session() resolves the session for the VM that's
@@ -110,7 +111,9 @@ void vm_host_tui_set_output(VmTuiOutputFn fn, void *ctx) {
  *  first SYS_TUI_INIT and freed at SYS_TUI_SHUTDOWN / VM exit.
  * ============================================================ */
 
-static VmTuiSession  g_fallback_session;
+#if VM_TUI_OWN_SESSION
+static VmTuiSession  g_own_session;
+#endif
 static VmTuiSession *g_pool       = NULL;
 static unsigned      g_pool_count = 0;
 
@@ -151,26 +154,16 @@ void vm_host_tui_set_pool(VmTuiSession *pool, unsigned count) {
     for (unsigned i = 0; i < count; i++) session_reset(&pool[i]);
 }
 
-/* The fallback session is statically zero-initialized, which
- * means its owner_vm starts at 0 — but 0 is a VALID vm_id, so we
- * must explicitly mark it free (UINT16_MAX) before first use.
- * This flag drives a one-time fixup. */
-static bool g_fallback_inited = false;
-
-static void fallback_init_once(void) {
-    if (!g_fallback_inited) {
-        g_fallback_session.owner_vm = UINT16_MAX;
-        g_fallback_inited = true;
-    }
+/* The module's own session, if the host gave none. */
+static void pool_init_once(void) {
+#if VM_TUI_OWN_SESSION
+    if (!g_pool) vm_host_tui_set_pool(&g_own_session, 1);
+#endif
 }
 
 /* Find the session owned by vm_id, or NULL if none. */
 static VmTuiSession *session_find(uint16_t vm_id) {
-    if (!g_pool) {
-        fallback_init_once();
-        return (g_fallback_session.owner_vm == vm_id)
-                   ? &g_fallback_session : NULL;
-    }
+    pool_init_once();
     for (unsigned i = 0; i < g_pool_count; i++) {
         if (g_pool[i].owner_vm == vm_id) return &g_pool[i];
     }
@@ -183,14 +176,6 @@ static VmTuiSession *session_alloc(uint16_t vm_id) {
     VmTuiSession *existing = session_find(vm_id);
     if (existing) return existing;
 
-    if (!g_pool) {
-        /* Single fallback session. Available only if unowned. */
-        if (g_fallback_session.owner_vm == UINT16_MAX) {
-            session_reset(&g_fallback_session);
-            return &g_fallback_session;
-        }
-        return NULL;
-    }
     for (unsigned i = 0; i < g_pool_count; i++) {
         if (g_pool[i].owner_vm == UINT16_MAX) {
             session_reset(&g_pool[i]);
@@ -201,7 +186,7 @@ static VmTuiSession *session_alloc(uint16_t vm_id) {
 }
 
 /* The session for whichever VM is currently in a TUI ECALL.
- * Falls back to the fallback session (or pool slot 0) when no
+ * Falls back to the pool's first when no
  * handler context is active or the VM has no session yet — this
  * keeps init-time and teardown-time accesses safe.
  *
@@ -215,7 +200,8 @@ VmTuiSession *cur_session(void) {
     /* No active session for the current VM. Return a stable
      * scratch session so accesses don't crash; its owner_vm
      * stays UINT16_MAX so it's never mistaken for a real one. */
-    return g_pool ? &g_pool[0] : &g_fallback_session;
+    pool_init_once();
+    return &g_pool[0];
 }
 
 /* tui_enter/tui_leave are inline in vm_host_tui_internal.h. */
@@ -392,6 +378,7 @@ static int do_init(uint16_t vm_id, int rows, int cols, unsigned flags) {
     g_clip_r = 1; g_clip_c = 1;
     g_clip_h = rows; g_clip_w = cols;
     g_front_valid = false;
+    g_presenting  = false;
 
     canvas_clear();
     memset(g_front, 0, sizeof(g_front));
@@ -505,14 +492,6 @@ static void do_shutdown(void) {
  * its terminal state (alt-screen, raw mode, mouse, cursor) is
  * restored. */
 static void tui_atexit_shutdown_all(void) {
-    if (!g_pool) {
-        if (g_fallback_session.owner_vm != UINT16_MAX) {
-            tui_enter(g_fallback_session.owner_vm);
-            do_shutdown();
-            tui_leave();
-        }
-        return;
-    }
     for (unsigned i = 0; i < g_pool_count; i++) {
         if (g_pool[i].owner_vm != UINT16_MAX) {
             tui_enter(g_pool[i].owner_vm);
@@ -529,6 +508,7 @@ static void tui_atexit_shutdown_all(void) {
 #define OUT_BUF_CAP 4096
 static char     g_out_buf[OUT_BUF_CAP];
 static unsigned g_out_pos = 0;
+static unsigned g_out_total;           /* since present_some began */
 
 static void out_flush(void) {
     if (g_out_pos == 0) return;
@@ -537,6 +517,7 @@ static void out_flush(void) {
 }
 
 static void out_bytes(const char *p, unsigned n) {
+    g_out_total += n;
     if (g_out_pos + n <= OUT_BUF_CAP) {
         memcpy(g_out_buf + g_out_pos, p, n);
         g_out_pos += n;
@@ -964,6 +945,69 @@ static void do_present_diff(void) {
     copy_back_to_front();
 }
 
+/* What one cell can take: a move, colours and a glyph, and what ends the
+ * slice after it. */
+#define CELL_BYTES 64
+
+/* As much of what differs as the console has room for, a cell at a time, and
+ * `front` keeps up. True once all of it is sent. */
+static bool present_some(unsigned room) {
+    uint16_t cur_fg = 0, cur_bg = 0;
+    uint8_t  cur_attrs = 0;
+    int      at_row = 0, at_col = 0;       /* the terminal's cursor; 0: unknown */
+    bool     all = true;
+    g_out_total = 0;
+    for (int r = 1; r <= g_rows && all; r++) {
+        for (int c = 1; c <= g_cols; c++) {
+            HostCell cell = g_canvas[r - 1][c - 1];
+            if (cells_equal(cell, g_front[r - 1][c - 1])) continue;
+            if (g_out_total + CELL_BYTES > room) { all = false; break; }
+            bool first = !at_row;
+            if (first && (g_flags & VM_TUI_USE_SYNC_OUTPUT)) out_str("\x1b[?2026h");
+            if (r != at_row || c != at_col) emit_move(r, c);
+            if (first || cell.fg != cur_fg || cell.bg != cur_bg || cell.attrs != cur_attrs) {
+                emit_sgr(cell.fg, cell.bg, cell.attrs);
+                cur_fg = cell.fg; cur_bg = cell.bg; cur_attrs = cell.attrs;
+            }
+            emit_cell_char(cell.c);
+            g_front[r - 1][c - 1] = cell;
+            at_row = r; at_col = c + 1;
+        }
+    }
+    if (at_row) {
+        out_str("\x1b[0m");
+        if (g_flags & VM_TUI_USE_SYNC_OUTPUT) out_str("\x1b[?2026l");
+        out_flush();
+    }
+    return all;
+}
+
+/* The present calls on a console that says how much room it has: in slices,
+ * the VM asleep between them, so that the others run. False: it doesn't say. */
+static bool present_in_slices(VmCpu *cpu, VmSystem *sys, bool whole) {
+    VmHostTransport *t = hresolve_transport();
+    if (!t || !t->room) return false;
+    if (!g_presenting && (whole || !g_front_valid)) {
+        for (int r = 0; r < g_rows; r++)
+            for (int c = 0; c < g_cols; c++) {
+                g_front[r][c] = g_canvas[r][c];
+                g_front[r][c].attrs = (uint8_t)~g_canvas[r][c].attrs;    /* so it differs */
+            }
+        g_front_valid = true;
+    }
+    g_presenting = true;
+    unsigned room = t->room(t);
+    if (room >= VM_CONSOLE_ROOM / 2u && present_some(room)) {
+        g_presenting = false;
+        cpu->regs[VM_REG_A0] = 0;
+        return true;
+    }
+    cpu->pc -= 4u;                         /* the same call again, in a tick */
+    cpu->block_reason   = BLOCK_SLEEP;
+    cpu->block_deadline = sys->ops.now(sys->ops.ctx) + 1u;
+    return true;
+}
+
 /* Input parser (state machine + ring drain) now lives in
  * vm_host_tui_input.c. Shared via vm_host_tui_internal.h. */
 
@@ -1000,23 +1044,23 @@ static void handle_tui_get_dims(VmCpu *cpu, void *system) {
 }
 
 static void handle_tui_present(VmCpu *cpu, void *system) {
-    (void)system;
     tui_enter(cpu->vm_id);
     if (g_owner_vm != cpu->vm_id) {
         cpu->regs[VM_REG_A0] = (uint32_t)-VM_EBUSY;
         return;
     }
+    if (present_in_slices(cpu, (VmSystem *)system, true)) return;
     do_present();
     cpu->regs[VM_REG_A0] = 0;
 }
 
 static void handle_tui_present_diff(VmCpu *cpu, void *system) {
-    (void)system;
     tui_enter(cpu->vm_id);
     if (g_owner_vm != cpu->vm_id) {
         cpu->regs[VM_REG_A0] = (uint32_t)-VM_EBUSY;
         return;
     }
+    if (present_in_slices(cpu, (VmSystem *)system, false)) return;
     do_present_diff();
     cpu->regs[VM_REG_A0] = 0;
 }
@@ -1102,6 +1146,8 @@ static void tui_unload_adapter(uint16_t vm_id, void *userdata) {
 }
 
 bool vm_host_install_tui(VmSystem *sys) {
+    pool_init_once();
+    if (!g_pool) return false;
     if (!sys || !sys->ecall_router) return false;
 
     if (!vm_ecall_register(sys->ecall_router, SYS_TUI_INIT,

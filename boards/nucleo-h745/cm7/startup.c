@@ -20,6 +20,7 @@ extern void __libc_init_array(void);
 
 void Reset_Handler(void);
 void SysTick_Handler(void);
+void PendSV_Handler(void);                 /* the library's: presched_cortexm.c */
 static void fault_handler(void);
 
 /* __libc_init_array calls these around the constructors. */
@@ -59,7 +60,7 @@ static const Vector g_vectors[16 + OTG_FS_IRQ + 1] = {
     fault_handler,                         /* SVCall */
     fault_handler,                         /* DebugMonitor */
     0,
-    fault_handler,                         /* PendSV */
+    PendSV_Handler,
     SysTick_Handler,
     [16 + USART3_IRQ] = USART3_IRQHandler,
     [16 + OTG_FS_IRQ] = OTG_FS_IRQHandler,

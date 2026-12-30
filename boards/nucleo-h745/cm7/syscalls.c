@@ -5,6 +5,7 @@
  *  Public domain (CC0). No warranty.
  * ============================================================ */
 #include "board.h"
+#include "vm/pre_mutex.h"
 
 #include <errno.h>
 #include <stdint.h>
@@ -62,3 +63,11 @@ int _getpid(void) { return 1; }
 int _open(const char *path, int flags, ...) { (void)path; (void)flags; errno = ENOENT; return -1; }
 int _link(const char *old, const char *new_) { (void)old; (void)new_; errno = ENOSYS; return -1; }
 int _unlink(const char *path) { (void)path; errno = ENOENT; return -1; }
+
+/* newlib's malloc, called from any task. */
+struct _reent;
+void __malloc_lock(struct _reent *r);
+void __malloc_unlock(struct _reent *r);
+static PreMutex g_malloc_mutex = PRE_MUTEX_INIT;
+void __malloc_lock(struct _reent *r)   { (void)r; pre_mutex_lock(&g_malloc_mutex); }
+void __malloc_unlock(struct _reent *r) { (void)r; pre_mutex_unlock(&g_malloc_mutex); }

@@ -28,7 +28,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
-#include <pthread.h>
+#include "vm/pre_mutex.h"
 
 #include "vm/vm_sched.h"        /* VM_SCHED_MAX_VMS, VmCpu */
 #include "vm/vm_sched_ops.h"    /* VmSchedOps */
@@ -42,13 +42,14 @@ typedef struct {
     uint32_t  ticks_per_second;
 
     bool used[VM_SCHED_MAX_VMS];        /* assigned vm_id slots */
-    int  task_for_vm[VM_SCHED_MAX_VMS]; /* presched task id per vm_id */
+    volatile int16_t stop[VM_SCHED_MAX_VMS];     /* it's to end, with this exit code; or -1 */
+    int  task_for_vm[VM_SCHED_MAX_VMS]; /* its task, or -1: not started */
 
     /* Per-task body argument (sys + vm_id), referenced by presched. */
     struct { void *sys; uint16_t vm_id; } targ[VM_SCHED_MAX_VMS];
 
     /* Per-mailbox mutex backing the real locker under preemption. */
-    pthread_mutex_t mtx[VM_SCHED_MAX_VMS];
+    PreMutex mtx[VM_SCHED_MAX_VMS];
 } VmPreCtx;
 
 /* Initialize the context: create the PreSched (tick_us systick) and
@@ -68,7 +69,29 @@ VmMailboxLocker vm_pre_mailbox_locker(VmPreCtx *pc, uint16_t vm_id);
  * slab takes its locker by value at slab_init, before the VmPreCtx
  * exists, so the mutex lives in the VmSystem and is passed in here.
  * Guards SYS_ALLOC/SYS_FREE against concurrent VM task threads. */
-SlabLocker vm_pre_slab_locker(pthread_mutex_t *mtx);
+SlabLocker vm_pre_slab_locker(PreMutex *mtx);
+
+/* What the VMs' system calls share, but for what has a lock of its own (the
+ * files, the slabs, the mailboxes, audio). The VM's task takes the one that
+ * goes with the call (lock_for, vm_sched_ops_pre.c); a host's own code that
+ * touches the same things takes it too. Taken in this order, any of them left
+ * out, and before the files' and the slabs'. */
+typedef enum {
+    VM_LOCK_SYSTEM,                    /* the VMs coming and going, and the short calls */
+    VM_LOCK_TUI,                       /* the full-screen text programs' */
+    VM_LOCK_SCREEN,                    /* the display, the input, the terminal drawn there */
+    VM_LOCKS
+} VmPreLock;
+void vm_pre_lock(VmPreLock which);
+void vm_pre_unlock(VmPreLock which);
+
+/* Ends a VM at its next instruction or system call, with this exit code; what
+ * it waits for is cut short. It's still loaded: its parent, or the host, then
+ * unloads it. */
+void vm_pre_stop(VmPreCtx *pc, uint16_t vm_id, uint8_t exit_code);
+
+/* Gives the VM its task: it runs. False: there are no more tasks. */
+bool vm_pre_start(VmPreCtx *pc, uint16_t vm_id);
 
 #endif /* GARBAGE_SCHED_MODE == GARBAGE_SCHED_PREEMPTIVE */
 #endif /* VM_PRE_H */

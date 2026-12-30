@@ -61,7 +61,7 @@ bool vm_host_term_init(VmHostTerm *c, Term *term, Display *display, Input *input
 void vm_host_term_fit(const DisplayInfo *info, int scale, int *cols, int *rows);
 
 /* A key went down or up: on to the input, but for Ctrl+Alt+Backspace, which
- * ends the program in front (vm_system_stop_child) and leaves the shell. */
+ * ends the program in front on this console and leaves the shell. */
 void vm_host_term_key(VmHostTerm *c, VmSystem *sys, uint8_t usage, bool down, uint32_t now_ms);
 
 /* Reads the keys, draws and presents. True while there's something still to

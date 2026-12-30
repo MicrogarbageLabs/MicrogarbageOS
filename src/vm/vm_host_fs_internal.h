@@ -62,10 +62,10 @@ typedef enum {
  * no-ops under the cooperative one. Inlined here so callers in either
  * file pay no call cost in the cooperative case. */
 #if GARBAGE_SCHED_MODE == GARBAGE_SCHED_PREEMPTIVE
-#  include <pthread.h>
-extern pthread_mutex_t vm_host_fs_g_fs_mtx;
-static inline void fs_lock(void)   { pthread_mutex_lock(&vm_host_fs_g_fs_mtx); }
-static inline void fs_unlock(void) { pthread_mutex_unlock(&vm_host_fs_g_fs_mtx); }
+#  include "vm/pre_mutex.h"
+extern PreMutex vm_host_fs_g_fs_mtx;
+static inline void fs_lock(void)   { pre_mutex_lock(&vm_host_fs_g_fs_mtx); }
+static inline void fs_unlock(void) { pre_mutex_unlock(&vm_host_fs_g_fs_mtx); }
 #else
 static inline void fs_lock(void)   { }
 static inline void fs_unlock(void) { }

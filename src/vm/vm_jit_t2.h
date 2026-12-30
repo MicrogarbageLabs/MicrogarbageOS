@@ -60,18 +60,25 @@ enum { VM_JIT_NEXT = 0, VM_JIT_STEP = 1, VM_JIT_STOP = 3, VM_JIT_JUMP = 5 };
  * put it in the table (vm_jit_target). */
 
 uint64_t     vm_jit_run(VmJitBlockFn block, uint32_t *x, VmJitCtx *ctx);
+/* From an interrupt handler: the run it interrupted, if there is one, ends at
+ * the start of its next block, as if it had had no more instructions left. r1
+ * and pc are the interrupted code's. How many it had then is what
+ * vm_jit_taken returns, once the run is over: they are missing in ctx->left. */
+void         vm_jit_break(uint32_t *r1, uint32_t pc);
+int32_t      vm_jit_taken(void);
+void         vm_jit_unbreak(void);         /* runs go on again */
 /* The rest of a stop (what: VM_JIT_STEP) or of running out of time
  * (VM_JIT_NEXT), for vm_jit_run: lr, the return address of the BL that
  * came back, finds its description. The guest registers the block had in
  * the M7's into x, the count and flops not done taken back in ctx; the
  * PC to go on at. */
 uint32_t     vm_jit_stopped(uintptr_t lr, uint32_t what, uint32_t *x, VmJitCtx *ctx);
-uint32_t     vm_jit_room(void);          /* left in the current chunk; 0 without a buffer */
+uint32_t     vm_jit_room(void);          /* left in the current slice; 0 without a buffer */
 int          vm_jit_enabled(void);       /* a buffer, so translations */
 void         vm_jit_reset(void);         /* forget every translation */
 uint32_t     vm_jit_epoch(void);         /* changes at each reset */
 /* The translation of n operations, or NULL: *full says if only because
- * what's left of the current chunk is too little (vm_jit_next_chunk, and
+ * what's left of the current slice is too little (vm_jit_next_slice, and
  * again). They're a path through the code, pcs[k] the PC of ops[k]: past
  * a branch it goes on at whichever side pcs[k + 1] is, and past a JAL or
  * a JALR at its target (known, for a JALR: a return to a call before it).
@@ -83,9 +90,14 @@ VmJitBlockFn vm_jit_translate(const Decoded *ops, const uint32_t *pcs, uint32_t 
  * writes (0: none): what the interpreter chooses the path by. */
 int          vm_jit_translatable(const Decoded *d);
 uint32_t     vm_jit_writes(const Decoded *d);
-/* The oldest chunk's translations forgotten, and the next blocks put
- * there: the blocks whose code was in *lo .. *hi must forget it too. */
-void         vm_jit_next_chunk(uintptr_t *lo, uintptr_t *hi);
+/* The next blocks go in a free slice. 0: there's none, so it's refused. */
+int          vm_jit_next_slice(void);
+/* If one is wanted, frees the slice where the least time went lately, unless
+ * that's over a hundredth of it: the blocks whose code was in *lo .. *hi must
+ * forget it. What vm_jit_break finds running says where time goes, each call of
+ * this halving what it found before; without it, they go in turn. 0: none is
+ * wanted, or all are busy or new. */
+int          vm_jit_evict_coldest(int wanted, uintptr_t *lo, uintptr_t *hi);
 /* Points the exit at `exit` (a VM_JIT_NEXT link) at `to`, its PC's block. */
 void         vm_jit_link(uint32_t exit, VmJitBlockFn to);
 /* The indirect jumps' table; an entry for pc; all of it forgotten (as

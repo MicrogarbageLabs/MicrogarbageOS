@@ -2,15 +2,13 @@
  *  lcdlink.c — see lcdlink.h. Public domain (CC0). No warranty.
  * ============================================================ */
 #include "lcdlink.h"
-#include "board.h"
 #include "screen.h"
 #include "usb_cdc.h"
-#include "vm_console.h"
 #include "vmhost.h"
 #include "gfx/display_link.h"
 #include "term/term.h"
 #include "vm/host_platform.h"
-#include "vm/vm_host_stdio.h"
+#include "vm/vm_pre.h"
 #include "vm/vm_host_term.h"
 
 #include <stdio.h>
@@ -63,9 +61,8 @@ static bool open_console(const DisplayInfo *info) {
 static void start(const LinkHello *h) {
     DisplayInfo info = { .width = h->width, .height = h->height, .format = h->format, .grey = h->grey,
                          .scale = h->letters, .align_x = h->format == GFX_1BIT ? 8 : 1, .align_y = 1 };
-    vmhost_stop();
+    vmhost_stop(VM_USB);
     usb_cdc_tx_drop();
-    board_console_usb(false);              /* the board's own messages: the UART and RTT only */
     g_on = true;
     g_drawing = false;
     memset(&g_reader, 0, sizeof g_reader);
@@ -76,11 +73,11 @@ static void start(const LinkHello *h) {
                "and 640x480 or so in 1");
         return;
     }
-    vm_host_set_transport(&g_console.transport);
-    const char *err = vmhost_start(h->program[0] ? h->program : "menu");
+    vmhost_set_console(VM_USB, &g_console.transport);
+    const char *err = vmhost_start(VM_USB, h->program[0] ? h->program : "menu");
     if (err) {
         char why[240];
-        snprintf(why, sizeof why, "%s: %s; there are %s", h->program, err, vmhost_guests());
+        snprintf(why, sizeof why, "%s: %s; there are %s", h->program, err, vmhost_guests(VM_USB));
         refuse(why);
         return;
     }
@@ -93,11 +90,10 @@ void lcdlink_reset(uint32_t opens) {
     g_head = g_count = 0;
     memset(&g_listener, 0, sizeof g_listener);
     if (!g_on) return;
-    vmhost_stop();
+    vmhost_stop(VM_USB);
     screen_close();
-    vm_host_set_transport(vm_console_usb());
+    vmhost_set_console(VM_USB, NULL);
     usb_cdc_tx_drop();
-    board_console_usb(true);
     g_on = g_drawing = false;
     printf("\nThe USB port is a terminal's again.\n");
 }
@@ -132,7 +128,11 @@ static bool take_packets(uint32_t now) {
         if (g_reader.type == LINK_KEY && g_reader.bytes == 2)
             vm_host_term_key(&g_console, vmhost_system(), d[0], d[1] != 0, now);
         else if (g_reader.type == LINK_PLUG && g_reader.bytes == 1)
+        {
+            vm_pre_lock(VM_LOCK_SCREEN);
             input_keyboard(&screen_input, d[0] != 0, now);
+            vm_pre_unlock(VM_LOCK_SCREEN);
+        }
     }
     return any;
 }
@@ -145,12 +145,19 @@ bool lcdlink_poll(void) {
     uint32_t now = host_platform_monotonic_ms(NULL);
     bool     any = take_packets(now);
     if (!g_drawing) return any;
+    vm_pre_lock(VM_LOCK_SCREEN);           /* the guest draws from a task of its own */
     input_poll(&screen_input, now);
     (void)vm_host_term_poll(&g_console, now);
-    return display_link_poll(&g_link) || any;
+    any = display_link_poll(&g_link) || any;
+    vm_pre_unlock(VM_LOCK_SCREEN);
+    return any;
 }
 
-void lcdlink_ended(void) { display_link_ended(&g_link); }
+void lcdlink_ended(void) {
+    vm_pre_lock(VM_LOCK_SCREEN);
+    display_link_ended(&g_link);
+    vm_pre_unlock(VM_LOCK_SCREEN);
+}
 
 int lcdlink_getc(void) {
     if (!g_count) return -1;

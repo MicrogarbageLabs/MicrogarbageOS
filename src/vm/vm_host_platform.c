@@ -434,7 +434,7 @@ static int copy_guest_args(VmCpu *cpu, uint32_t guest_ptr, unsigned argc,
 }
 
 static void handle_format_and_write(VmCpu *cpu, void *system) {
-    (void)system;
+    vm_host_console_again(cpu);
     uint32_t fd          = cpu->regs[VM_REG_A0];
     uint32_t fmt_ptr     = cpu->regs[VM_REG_A1];
     uint32_t args_ptr    = cpu->regs[VM_REG_A2];
@@ -460,6 +460,7 @@ static void handle_format_and_write(VmCpu *cpu, void *system) {
     }
 
     VmHostTransport *t = vm_host_get_transport_for_vm(cpu->vm_id);
+    if (vm_host_console_wait(cpu, (VmSystem *)system, t, VM_CONSOLE_ROOM)) return;
     FdSinkCtx ctx = { .fd = (int)fd, .transport = (t && t->write) ? t : NULL };
     FmtSink sink = {
         .emit = fd_emit, .out_ctx = &ctx,

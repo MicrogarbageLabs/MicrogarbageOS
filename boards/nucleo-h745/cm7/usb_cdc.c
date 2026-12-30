@@ -10,6 +10,7 @@
 #include "usb_cdc.h"
 #include "board.h"
 #include "h745.h"
+#include "vm/pre_mutex.h"
 #include "vm/host_platform.h"
 
 #include <string.h>
@@ -509,8 +510,11 @@ bool usb_cdc_open(void) {
     return g_configured && g_dtr;
 }
 
+static PreMutex g_write_mutex = PRE_MUTEX_INIT;    /* the tasks that write */
+
 void usb_cdc_write(const char *data, size_t len) {
     if (!usb_cdc_open()) return;
+    pre_mutex_lock(&g_write_mutex);
     uint32_t head = g_tx_head;
     while (len--) {
         uint32_t next = (head + 1u) % sizeof g_tx;
@@ -523,6 +527,7 @@ void usb_cdc_write(const char *data, size_t len) {
     uint32_t primask = irq_save();
     tx_kick();
     irq_restore(primask);
+    pre_mutex_unlock(&g_write_mutex);
 }
 
 size_t usb_cdc_tx_room(void) {
@@ -530,9 +535,11 @@ size_t usb_cdc_tx_room(void) {
 }
 
 void usb_cdc_tx_drop(void) {
+    pre_mutex_lock(&g_write_mutex);
     uint32_t primask = irq_save();
     g_tx_tail = g_tx_head;
     irq_restore(primask);
+    pre_mutex_unlock(&g_write_mutex);
 }
 
 uint32_t usb_cdc_opens(void) { return g_opens; }

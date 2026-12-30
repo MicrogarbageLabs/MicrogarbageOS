@@ -29,6 +29,8 @@
 #include "gfx/display.h"
 #include "gfx/panel_st7789.h"
 #include "vm/host_platform.h"
+#include "vm/presched.h"
+#include "vm/vm_pre.h"
 #include "vm/vm_host_gfx.h"
 #include "vm/vm_host_input.h"
 #include "vm/vm_system.h"
@@ -217,25 +219,25 @@ static void type(uint8_t usage) {
     input_key(&screen_input, usage, false, now);
 }
 
-/* Steps the VM as the main loop would, asleep when it is. Returns the cycles
- * spent stepping it, the calls it made included. */
-static uint64_t run_for(VmSystem *sys, unsigned ms, const uint8_t *keys, unsigned every_ms) {
-    uint64_t cycles = 0;
+/* Types, while the VM's task runs. Returns the cycles it had, the calls it made
+ * included. */
+static uint64_t run_for(int task, unsigned ms, const uint8_t *keys, unsigned every_ms) {
+    const PreSched *s = presched_create(0);
+    const uint64_t before = presched_task_cycles(s, task);
     uint32_t start = host_platform_monotonic_ms(NULL), next = start, now;
     unsigned at = 0;
     while ((now = host_platform_monotonic_ms(NULL)) - start < ms) {
+        vm_pre_lock(VM_LOCK_SCREEN);
         if (keys && (int32_t)(now - next) >= 0) {
             type(keys[at++]);
             if (!keys[at]) at = 0;
             next += every_ms;
         }
         input_poll(&screen_input, now);
-        uint32_t          c0 = DWT_CYCCNT;
-        VmSchedStepResult r = vm_system_step(sys);
-        cycles += DWT_CYCCNT - c0;
-        if (r != VM_SCHED_RAN) __asm__ volatile("wfi");
+        vm_pre_unlock(VM_LOCK_SCREEN);
+        board_pause();
     }
-    return cycles;
+    return presched_task_cycles(s, task) - before;
 }
 
 static void percent(uint64_t cycles, uint64_t of) {
@@ -243,10 +245,10 @@ static void percent(uint64_t cycles, uint64_t of) {
     printf(" %5u.%02u", h / 100u, h % 100u);
 }
 
-static void part(VmSystem *sys, const Part *p) {
+static void part(int task, const Part *p) {
     enum { MS = 2000 };
     restart();
-    uint64_t busy = run_for(sys, MS, p->keys, p->every_ms);
+    uint64_t busy = run_for(task, MS, p->keys, p->every_ms);
     uint64_t of = (uint64_t)mhz() * 1000u * MS, native = g_c.draw + g_c.find + g_c.copy + g_c.panel;
     printf("  %-22s", p->name);
     percent(g_c.draw, of); percent(g_c.find, of); percent(g_c.copy, of); percent(g_c.panel, of);
@@ -261,14 +263,15 @@ static bool guest(VmSystem *sys, const Guest *g, const Part *parts, unsigned cou
     VmLoadVmResult r = vm_system_load_vm(sys, g->start, (size_t)(g->end - g->start), 16u * 1024u,
                                          VM_BACKING_XIP, VM_BACKING_XIP);
     if (r.code != VM_SYS_OK) { printf("  %s didn't load (%d)\n", g->name, (int)r.code); return false; }
-    run_for(sys, 500, NULL, 0);            /* its first picture, its code translated */
+    const int task = sys->_pre.task_for_vm[r.assigned_vm_id];
+    run_for(task, 500, NULL, 0);            /* its first picture, its code translated */
     bool ok = vm_host_gfx_in_use();
     if (!ok) printf("  %s didn't open the display\n", g->name);
     for (unsigned i = 0; ok && i < count; i++) {
-        if (before_last && i == count - 1u) { type(before_last); run_for(sys, 200, NULL, 0); }
-        part(sys, &parts[i]);
+        if (before_last && i == count - 1u) { type(before_last); run_for(task, 200, NULL, 0); }
+        part(task, &parts[i]);
     }
-    vm_system_unload_vm(sys, (uint16_t)r.assigned_vm_id);
+    vmhost_end((uint16_t)r.assigned_vm_id);
     return ok;
 }
 
@@ -296,12 +299,12 @@ int lcdbench_main(void) {
         { "320x240, 16 greys, on a colour panel",       true,  GFX_8BIT, 4 },
     };
     VmSystem *sys = vmhost_system();
-    if (!sys || vmhost_busy() || lcdlink_on()) {
-        printf("A guest is running, or the USB port is a screen: exit it first.\n");
+    if (!sys || vmhost_busy(VM_USB) || vmhost_busy(VM_UART) || lcdlink_on()) {
+        printf("A guest is running, or the USB port is a screen: end them first (stop).\n");
         return 1;
     }
     for (unsigned i = 0; i < sizeof k / sizeof k[0]; i++) {
-        if (!open_display(k[i].colour_panel, k[i].format, k[i].grey)) { printf("no display\n"); return 1; }
+        if (!open_display(k[i].colour_panel, k[i].format, k[i].grey)) { printf("no display\n"); screen_close(); return 1; }
         input_keyboard(&screen_input, true, host_platform_monotonic_ms(NULL));
         printf("%s:\n", k[i].name);
         updates();

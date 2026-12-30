@@ -63,11 +63,21 @@ typedef struct VmHostTransport {
     /* The terminal's size in characters, false if it isn't known.
      * May be NULL. SYS_TTY_SIZE and the TUI ask. */
     bool (*size)(VmHostTransport *t, int *rows, int *cols);
+
+    /* How many bytes write takes now without waiting. NULL: never asked. */
+    unsigned (*room)(VmHostTransport *t);
 } VmHostTransport;
 ```
 
 The host activates a transport via `vm_host_set_transport(t)`. Passing
 `NULL` restores the legacy fallback.
+
+**A slow console** should have `room`. A guest that writes, prints or
+presents a TUI frame when there isn't enough then sleeps and tries again,
+and the other VMs run; a large TUI frame goes in slices, only what still
+differs. Without it, `write` waits with every VM behind it. The Nucleo's
+two serial ports have it (`boards/nucleo-h745/cm7/vm_console.c`); TCP and
+the pty don't.
 
 ## Universal write policy: LF→CRLF translation
 

@@ -19,6 +19,12 @@
 
 #if GARBAGE_SCHED_MODE == GARBAGE_SCHED_PREEMPTIVE
 #  include "vm/presched.h"
+/* One at a time holds a whole program file in memory. Taken before the files' lock. */
+#  define LOAD_LOCK()   vm_pre_lock(VM_LOCK_SYSTEM)
+#  define LOAD_UNLOCK() vm_pre_unlock(VM_LOCK_SYSTEM)
+#else
+#  define LOAD_LOCK()   ((void)0)
+#  define LOAD_UNLOCK() ((void)0)
 #endif
 
 #include <stdio.h>
@@ -149,11 +155,13 @@ void vm_host_fs_handle_spawn_and_wait(VmCpu *cpu, void *system) {
     /* Lock the FS only for the path resolve + ELF load. We must drop
      * it before parking on the child (below), or the child — which
      * may itself do file I/O — would deadlock waiting for this lock. */
+    LOAD_LOCK();
     fs_lock();
     int rp = resolve_guest_path(cpu, path_addr, buf, sizeof(buf),
                                  &backend, &writable, &mnt);
     if (rp < 0) {
         fs_unlock();
+        LOAD_UNLOCK();
         cpu->regs[VM_REG_A0] = (uint32_t)rp;
         return;
     }
@@ -164,6 +172,7 @@ void vm_host_fs_handle_spawn_and_wait(VmCpu *cpu, void *system) {
     uint8_t *elf = slurp_file(buf, backend, mnt, &elf_size, &err);
     fs_unlock();
     if (!elf) {
+        LOAD_UNLOCK();
         cpu->regs[VM_REG_A0] = (uint32_t)(-err);
         return;
     }
@@ -183,11 +192,12 @@ void vm_host_fs_handle_spawn_and_wait(VmCpu *cpu, void *system) {
      * Per-allocation freeing via the slab means we can unload the
      * child cleanly on halt — see vm_system_unload_vm at the bottom
      * of this handler. */
-    VmLoadVmResult lr = vm_system_load_vm(sys, elf, elf_size,
-                                          spawn_data_bytes,
-                                          VM_BACKING_COPY_RAM,
-                                          VM_BACKING_COPY_RAM);
+    VmLoadVmResult lr = vm_system_load_vm_stopped(sys, elf, elf_size,
+                                                  spawn_data_bytes,
+                                                  VM_BACKING_COPY_RAM,
+                                                  VM_BACKING_COPY_RAM);
     free(elf);
+    LOAD_UNLOCK();
 
     if (lr.code != VM_SYS_OK) {
         /* Load failure: nothing committed — vm_system_load_vm does its
@@ -257,6 +267,13 @@ void vm_host_fs_handle_spawn_and_wait(VmCpu *cpu, void *system) {
      * it (the child touches nothing after waking us). */
     cpu->block_child_vm = (uint16_t)lr.assigned_vm_id;
     cpu->block_reason   = BLOCK_ON_CHILD;
+    if (!vm_system_start_vm(sys, (uint16_t)lr.assigned_vm_id)) {
+        cpu->block_reason   = BLOCK_NONE;
+        cpu->block_child_vm = UINT16_MAX;
+        vm_system_unload_vm(sys, (uint16_t)lr.assigned_vm_id);
+        cpu->regs[VM_REG_A0] = (uint32_t)-VM_EAGAIN;
+        return;
+    }
     {
         VmPreCtx *pc = (VmPreCtx *)sys->ops.ctx;
         for (;;) {
