@@ -185,6 +185,63 @@ HXTEST(init_rejects_null_args) {
  *  Load a tiny VM and run it
  * ============================================================ */
 
+/* Copies of a program have its code once, until the last of them goes. */
+HXTEST(copies_share_code) {
+    static const int k_order[6][3] = { {0,1,2}, {0,2,1}, {1,0,2}, {1,2,0}, {2,0,1}, {2,1,0} };
+    uint8_t code[600], other[600], elf[800], elf2[800];
+    for (size_t i = 0; i < sizeof code; i += 4) wr32(code + i, addi(REG_A7, 0, 93));
+    wr32(code + 4, ecall());
+    memcpy(other, code, sizeof code);
+    wr32(other + 596, ecall());                  /* as long, and one instruction isn't the same */
+    size_t n = build_code_only_elf(elf, sizeof elf, code, sizeof code);
+    size_t n2 = build_code_only_elf(elf2, sizeof elf2, other, sizeof other);
+
+    VmSystem sys;
+    VmSystemConfig cfg = {
+        .shared_storage = g_shared_storage, .shared_storage_size = SHARED_BYTES,
+        .local_storage = g_local_storage, .local_storage_size = LOCAL_BYTES,
+        .max_vms = 4, .spawn_data_kb = 4, .baseline_quantum = 100,
+    };
+    HXREQUIRE(vm_system_init(&sys, &cfg));
+    const size_t empty = vm_system_local_bytes_used(&sys);
+    for (int round = 0; round < 6; round++) {
+        int id[3];
+        size_t used[4] = { empty };
+        for (int k = 0; k < 3; k++) {
+            VmLoadVmResult lr = vm_system_load_vm(&sys, elf, n, 4096, VM_BACKING_COPY_RAM, VM_BACKING_COPY_RAM);
+            HXREQUIRE_EQ_INT(VM_SYS_OK, lr.code);
+            id[k] = lr.assigned_vm_id;
+            used[k + 1] = vm_system_local_bytes_used(&sys);
+        }
+        const uint8_t *base = sys.vms[id[0]]->regions[VM_REGION_CODE].base;
+        HXREQUIRE(sys.vms[id[1]]->regions[VM_REGION_CODE].base == base && sys.vms[id[2]]->regions[VM_REGION_CODE].base == base);
+        HXREQUIRE(sys.vms[id[1]]->regions[VM_REGION_DATA].base != sys.vms[id[0]]->regions[VM_REGION_DATA].base);
+        HXREQUIRE(used[1] - used[0] >= used[2] - used[1] + sizeof code);
+        HXREQUIRE_EQ_INT((int)(used[2] - used[1]), (int)(used[3] - used[2]));
+
+        /* Another program gets its own; one that doesn't load leaves theirs alone. */
+        VmLoadVmResult lr = vm_system_load_vm(&sys, elf2, n2, 4096, VM_BACKING_COPY_RAM, VM_BACKING_COPY_RAM);
+        HXREQUIRE_EQ_INT(VM_SYS_OK, lr.code);
+        HXREQUIRE(sys.vms[lr.assigned_vm_id]->regions[VM_REGION_CODE].base != base);
+        HXREQUIRE(vm_system_unload_vm(&sys, (uint16_t)lr.assigned_vm_id));
+        lr = vm_system_load_vm(&sys, elf, n, 1u << 30, VM_BACKING_COPY_RAM, VM_BACKING_COPY_RAM);
+        HXREQUIRE(lr.code != VM_SYS_OK);
+        HXREQUIRE_EQ_INT((int)used[3], (int)vm_system_local_bytes_used(&sys));
+
+        for (int k = 0; k < 3; k++) {
+            HXREQUIRE_EQ_INT(0, memcmp(base, code, sizeof code));
+            HXREQUIRE(vm_system_unload_vm(&sys, (uint16_t)id[k_order[round][k]]));
+            HXREQUIRE_EQ_INT((int)used[2 - k], (int)vm_system_local_bytes_used(&sys));
+        }
+    }
+
+    /* And they run. */
+    for (int k = 0; k < 3; k++)
+        HXREQUIRE_EQ_INT(VM_SYS_OK, vm_system_load_vm(&sys, elf, n, 4096, VM_BACKING_COPY_RAM, VM_BACKING_COPY_RAM).code);
+    HXREQUIRE(vm_system_run(&sys, 100));
+    vm_system_destroy(&sys);
+}
+
 HXTEST(load_and_run_exit_vm) {
     /* Program: set a7=SYS_EXIT, ecall.
      *   addi a7, x0, 93
@@ -916,6 +973,9 @@ HXTEST(local_bytes_used_grows) {
     size_t used1 = vm_system_local_bytes_used(&sys);
     HXREQUIRE(used1 > used0);
 
+    /* Another program of that size: a copy of the first would share its code. */
+    wr32(code, addi(REG_A7, 0, 94));
+    elf_size = build_code_only_elf(elf, sizeof(elf), code, pos);
     vm_system_load_vm(&sys, elf, elf_size, 4096,
                        VM_BACKING_COPY_RAM, VM_BACKING_COPY_RAM);
     size_t used2 = vm_system_local_bytes_used(&sys);

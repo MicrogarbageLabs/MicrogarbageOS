@@ -243,6 +243,15 @@ typedef struct {
     void    *l2_shared_base;
     uint32_t l2_shared_size;
 
+    /* --- Code and constants that are in memory already (optional) ---
+     *
+     * Asked for region 0's and region 1's bytes before they're copied:
+     * returns the same bytes somewhere they'll stay as long as this VM
+     * needs them, which it then uses in place of its own, or NULL. Both
+     * are read-only to guests, so VMs can share them. */
+    const void *(*find_same)(void *ctx, uint32_t region, const void *bytes, uint32_t length);
+    void       *find_ctx;
+
 } VmLoaderConfig;
 
 /* ============================================================

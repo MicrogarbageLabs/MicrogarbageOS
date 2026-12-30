@@ -1100,6 +1100,42 @@ static void vms_lock(void)   {}
 static void vms_unlock(void) {}
 #endif
 
+/* ---- Copies of a program share its code and constants ----
+ * The first one's, in the local slab. They're the same bytes, compared, so it
+ * doesn't matter what the file was called or whether it has changed since. The
+ * last of them to go frees them. Under vms_lock. */
+
+typedef struct { const VmSystem *sys; const VmCpu *self; } Looking;
+
+static const void *find_same(void *ctx, uint32_t region, const void *bytes, uint32_t length) {
+    const Looking *l = ctx;
+    const uintptr_t lo = (uintptr_t)l->sys->config.local_storage;
+    for (uint32_t i = 0; i < VM_SCHED_MAX_VMS; i++) {
+        const VmCpu *other = l->sys->vms[i];
+        if (!other || other == l->self) continue;
+        const VmRegion *r = &other->regions[region];
+        /* Not one that runs in place (XIP): that memory is its host's. */
+        if (!r->base || r->length != length || (uintptr_t)r->base - lo >= l->sys->config.local_storage_size) continue;
+        if (!memcmp(r->base, bytes, length)) return r->base;
+    }
+    return NULL;
+}
+
+/* Gives a VM's memory back, but for what another one still uses. What isn't
+ * the slab's (XIP) slab_free leaves alone. */
+static void free_regions(VmSystem *sys, VmCpu *cpu) {
+    for (uint32_t i = 0; i < VM_REGION_COUNT; i++) {
+        VmRegion *r = &cpu->regions[i];
+        if (!r->base) continue;
+        bool shared = false;
+        for (uint32_t v = 0; v < VM_SCHED_MAX_VMS && !shared; v++)
+            shared = sys->vms[v] && sys->vms[v] != cpu && sys->vms[v]->regions[i].base == r->base;
+        if (!shared) (void)slab_free(sys->local_slab, r->base);
+        r->base = NULL;
+        r->length = 0;
+    }
+}
+
 static VmLoadVmResult load_stopped(VmSystem *sys,
                                                const void *elf_image,
                                                size_t elf_size,
@@ -1134,7 +1170,7 @@ static VmLoadVmResult load_stopped(VmSystem *sys,
 
     /* 2. Init it with a placeholder vm_id; the scheduler will
      *    overwrite. */
-    vm_init(cpu, 0);
+    vm_init_to_load(cpu, 0);
 
     /* 3. Allocate mailbox storage and initialize the mailbox at
      *    a known slot in sys->mailboxes[]. We register with the
@@ -1184,6 +1220,7 @@ static VmLoadVmResult load_stopped(VmSystem *sys,
     /* 4. Load the ELF. Any allocations vm_load made (text/rodata
      *    in COPY_RAM mode + the data region) get freed in the
      *    error path below via the CPU's region table. */
+    Looking looking = { sys, cpu };
     VmLoaderConfig loader_cfg = {
         .code_backing      = code_backing,
         .rodata_backing    = rodata_backing,
@@ -1193,6 +1230,8 @@ static VmLoadVmResult load_stopped(VmSystem *sys,
         .shared_size       = (uint32_t)sys->config.shared_storage_size,
         .l2_shared_base    = sys->config.l2_shared_storage,
         .l2_shared_size    = (uint32_t)sys->config.l2_shared_storage_size,
+        .find_same         = find_same,
+        .find_ctx          = &looking,
     };
     VmLoadResult lr = vm_load(cpu, elf_image, elf_size, &loader_cfg);
     if (lr != VM_LOAD_OK) {
@@ -1214,16 +1253,7 @@ fail:
      * regions ourselves. slab_free silently ignores NULL and
      * non-slab pointers (XIP regions), so this is safe even when
      * vm_load never ran. */
-    if (cpu) {
-        for (uint32_t i = 0; i < VM_REGION_COUNT; i++) {
-            VmRegion *r = &cpu->regions[i];
-            if (r->base) {
-                slab_free(sys->local_slab, r->base);
-                r->base = NULL;
-                r->length = 0;
-            }
-        }
-    }
+    if (cpu) free_regions(sys, cpu);
     if (assigned >= 0) {
         sys->ops.unregister_vm(sys->ops.ctx, (uint16_t)assigned);
         sys->vms[assigned] = NULL;
@@ -1317,23 +1347,7 @@ bool vm_system_unload_vm(VmSystem *sys, uint16_t vm_id) {
     vm_pre_unlock(VM_LOCK_TUI);
 #endif
 
-    /* Walk regions and free any that came from the local slab.
-     * We try to free every region's base pointer; the slab's
-     * bounds check filters out XIP regions whose base points
-     * into the caller-provided ELF buffer rather than the slab.
-     *
-     * The slab also tolerates NULL via early-return (regions
-     * with length==0 still have base==NULL after init). */
-    for (uint32_t i = 0; i < VM_REGION_COUNT; i++) {
-        VmRegion *r = &cpu->regions[i];
-        if (!r->base) continue;
-        SlabResult sr = slab_free(sys->local_slab, r->base);
-        (void)sr;   /* SLAB_ERR_FOREIGN_POINTER and SLAB_ERR_INVALID_ARG
-                     * are acceptable here — they just mean this region
-                     * wasn't slab-allocated (XIP). */
-        r->base = NULL;
-        r->length = 0;
-    }
+    free_regions(sys, cpu);
 
     /* Walk the per-VM SYS_ALLOC tracking and free any blocks the
      * guest didn't free explicitly. Without this, every spawn that

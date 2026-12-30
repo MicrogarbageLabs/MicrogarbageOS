@@ -197,7 +197,8 @@ static VmLoadResult apply_pt_load(VmCpu *cpu,
                                   const uint8_t *elf_bytes,
                                   uint32_t offset, uint32_t filesz,
                                   uint32_t memsz, uint32_t vaddr,
-                                  const VmLoaderConfig *cfg) {
+                                  const VmLoaderConfig *cfg,
+                                  bool *new_code) {
     uint32_t region = vaddr_to_region(vaddr);
     VmRegion *r = &cpu->regions[region];
 
@@ -205,6 +206,16 @@ static VmLoadResult apply_pt_load(VmCpu *cpu,
         VmBacking mode = (region == VM_REGION_CODE)
                        ? cfg->code_backing
                        : cfg->rodata_backing;
+
+        const void *same = cfg->find_same && filesz
+                         ? cfg->find_same(cfg->find_ctx, region, elf_bytes + offset, filesz) : NULL;
+        if (same) {
+            r->base = (uint8_t *)(uintptr_t)same;
+            r->length = filesz;
+            r->writable = false;
+            return VM_LOAD_OK;
+        }
+        if (region == VM_REGION_CODE) *new_code = true;
 
         if (mode == VM_BACKING_XIP) {
             const uint8_t *src = elf_bytes + offset;
@@ -276,6 +287,7 @@ VmLoadResult vm_load(VmCpu *cpu,
     if (cfg->region_data_size == 0) return VM_LOAD_ERR_INVALID_ARG;
 
     const uint8_t *elf = (const uint8_t *)elf_image;
+    bool new_code = false;
 
     /* ===== ELF header validation ===== */
 
@@ -385,7 +397,7 @@ VmLoadResult vm_load(VmCpu *cpu,
 
         VmLoadResult ar = apply_pt_load(cpu, elf, p_offset,
                                         p_filesz, p_memsz,
-                                        p_vaddr, cfg);
+                                        p_vaddr, cfg, &new_code);
         if (ar != VM_LOAD_OK) return ar;
     }
 
@@ -425,7 +437,9 @@ VmLoadResult vm_load(VmCpu *cpu,
     /* ===== Entry point and stack pointer ===== */
 
     cpu->pc = e_entry;
-    vm_code_changed();          /* new code, maybe where some VM's was: the interpreter's blocks are stale */
+    /* New code, maybe where some VM's was: the interpreter's blocks are
+     * stale. Not if it's a running program's, whose blocks this one can use. */
+    if (new_code) vm_code_changed();
 
     /* sp = top of region 2, 8-byte aligned, growing down. */
     uint32_t sp_top = 0x80000000u + cfg->region_data_size;

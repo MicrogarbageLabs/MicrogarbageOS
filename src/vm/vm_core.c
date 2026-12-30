@@ -53,6 +53,11 @@ _Static_assert(sizeof(VmJitTarget) == 8, "VmJitTarget: the translated code index
 void vm_init(VmCpu *cpu, uint16_t vm_id) {
     if (!cpu) return;
     vm_code_changed();
+    vm_init_to_load(cpu, vm_id);
+}
+
+void vm_init_to_load(VmCpu *cpu, uint16_t vm_id) {
+    if (!cpu) return;
     memset(cpu, 0, sizeof(*cpu));
     cpu->vm_id = vm_id;
     /* 0 is a valid vm_id, so the "not waiting on a child" sentinel

@@ -66,7 +66,7 @@ port is full sleeps until there's room (`room` in
 fire.elf on both, CN13's still gets its 180 KB a second and the UART's
 gets all of its 11.5 KB. What they share is the M7's time: CoreMark on
 CN13 gives 613, and about 580 with fire.elf on the UART. CoreMark on both
-gives 298 each, nearly half of what one gets.
+gives 309 each, half of what one gets, since they share its translated code.
 
 **Where translated code goes:** into the ITCM's 63 KB, the fastest place, in
 15 slices of 4 KB that all the VMs share. CoreMark fills 12, Whetstone 8,
@@ -79,8 +79,17 @@ programs that go on to other code (`vm_jit_make_room`).
 When 8 blocks haven't fitted, all of it moves to 128 KB of AXI SRAM, the
 screen's two buffers, while no viewer is connected (`place_code` in
 `cm7/vmhost.c`): 31 slices, a twentieth slower. It goes back when a program
-ends, and at once when a viewer connects. Kept to the ITCM, as then, two
-CoreMarks get 272 each. `tasks` says where the code is.
+ends, and at once when a viewer connects. Two CoreMarks that don't share
+their code (one from flash, one from `/host`) get 298 each there, and 272 kept
+to the ITCM. `tasks` says where the code is.
+
+**Copies of a program share its code and constants:** the loader compares a
+program with those that are running, byte for byte, and one that's the same
+uses what is there. A second copy of any program takes 17 KB, its data and
+stack and the VM itself, where the first takes 22 (fire.elf) to 38
+(CoreMark); it uses the first one's translated code too, and starting it
+doesn't throw that away. The last copy to end frees the memory. Starting one
+still reads the whole file into the heap first, for a moment.
 
 **The tasks:** this is the preemptive scheduler
 (`src/vm/presched_cortexm.c`, [docs/scheduler-mcu-port.md](../../docs/scheduler-mcu-port.md)).

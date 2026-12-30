@@ -645,6 +645,9 @@ typedef void (*VmEcallHandler)(VmCpu *cpu, void *system);
  * vm_load (from vm_loader.h) to populate the regions before
  * stepping. */
 void vm_init(VmCpu *cpu, uint16_t vm_id);
+/* The same, for a VM whose code comes from vm_load: that calls vm_code_changed
+ * if it must, and this doesn't. */
+void vm_init_to_load(VmCpu *cpu, uint16_t vm_id);
 
 /* Reset architectural state (registers, PC, trap state, counters)
  * without touching region descriptors. Useful for "restart this
