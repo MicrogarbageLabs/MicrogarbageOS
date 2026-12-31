@@ -126,26 +126,29 @@ int board_uart_getc(void) {
     return c;
 }
 
-static unsigned g_to = CONSOLE_USB | CONSOLE_UART;
+static unsigned g_to = CONSOLE_UART;
 void board_console_to(unsigned consoles) { g_to = consoles; }
 
-/* The USB port and the UART get \r\n for each \n, as terminals want; RTT gets
+/* The USB ports and the UART get \r\n for each \n, as terminals want; RTT gets
  * the bytes as they are. */
-static void with_returns(void (*write)(const char *, size_t), const char *data, size_t len) {
+static void uart_write(unsigned port, const char *data, size_t len) { (void)port; board_uart_write(data, len); }
+
+static void with_returns(void (*write)(unsigned, const char *, size_t), unsigned port, const char *data, size_t len) {
     size_t start = 0;
     for (size_t i = 0; i < len; i++) {
         if (data[i] != '\n') continue;
-        write(data + start, i - start);
-        write("\r\n", 2);
+        write(port, data + start, i - start);
+        write(port, "\r\n", 2);
         start = i + 1;
     }
-    write(data + start, len - start);
+    write(port, data + start, len - start);
 }
 
 void board_console_write(const char *data, size_t len) {
     rtt_write(data, len);
-    if (g_to & CONSOLE_USB) with_returns(usb_cdc_write, data, len);
-    if (g_to & CONSOLE_UART) with_returns(board_uart_write, data, len);
+    for (unsigned p = 0; p < USB_PORTS; p++)
+        if (g_to & CONSOLE_USB << p) with_returns(usb_cdc_write, p, data, len);
+    if (g_to & CONSOLE_UART) with_returns(uart_write, 0, data, len);
 }
 
 void board_init(void) {

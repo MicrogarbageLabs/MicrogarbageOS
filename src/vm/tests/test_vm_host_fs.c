@@ -524,6 +524,102 @@ HXTEST(spawn_non_elf_is_enoexec) {
     fixture_teardown();
 }
 
+/* A table of files in memory, as in a microcontroller's flash. */
+HXTEST(mount_rom_reads_and_refuses_writes) {
+    static const char text[] = "in flash";
+    static const VmRomFile files[] = { { "one.txt", text, sizeof text - 1 }, { "empty", text, 0 } };
+    HXREQUIRE(fixture_init());
+    HXCHECK(!vm_host_fs_mount_rom("rom", NULL, 1));
+    HXCHECK(!vm_host_fs_mount_rom("rom", files, 0));
+    HXCHECK(!vm_host_fs_mount_rom("td0", files, 2));
+    HXREQUIRE(vm_host_fs_mount_rom("rom", files, 2));
+
+    uint32_t p = put_string("/rom/./one.txt", 0);
+    int32_t fd = invoke_syscall(SYS_OPENAT, VM_AT_FDCWD, p, VM_O_RDONLY, 0);
+    HXREQUIRE(fd >= 3);
+    char got[16] = { 0 };
+    HXCHECK_EQ_INT(5, vm_host_fs_route_read(fd, got, 5));
+    HXCHECK_EQ_INT(3, vm_host_fs_route_read(fd, got + 5, 9));
+    HXCHECK_EQ_INT(0, vm_host_fs_route_read(fd, got + 8, 1));
+    HXCHECK(strcmp(got, text) == 0);
+    HXCHECK_EQ_INT(6, invoke_syscall(SYS_LSEEK, (uint32_t)fd, (uint32_t)-2, VM_SEEK_END, 0));
+    HXCHECK_EQ_INT(2, vm_host_fs_route_read(fd, got, 9));
+    HXCHECK(got[0] == 's' && got[1] == 'h');
+    HXCHECK_EQ_INT(-VM_EINVAL, invoke_syscall(SYS_LSEEK, (uint32_t)fd, (uint32_t)-1, VM_SEEK_SET, 0));
+    HXCHECK_EQ_INT(100, invoke_syscall(SYS_LSEEK, (uint32_t)fd, 100, VM_SEEK_SET, 0));
+    HXCHECK_EQ_INT(0, vm_host_fs_route_read(fd, got, 9));      /* past its end */
+    HXCHECK_EQ_INT(-VM_EROFS, vm_host_fs_route_write(fd, "x", 1));
+    HXCHECK_EQ_INT(0, invoke_syscall(SYS_CLOSE, (uint32_t)fd, 0, 0, 0));
+
+    HXCHECK_EQ_INT(-VM_EROFS, invoke_syscall(SYS_OPENAT, VM_AT_FDCWD, p, VM_O_WRONLY, 0));
+    HXCHECK_EQ_INT(-VM_ENOTDIR, invoke_syscall(SYS_OPENAT, VM_AT_FDCWD, p, VM_O_DIRECTORY, 0));
+    HXCHECK_EQ_INT(-VM_EROFS, invoke_syscall(SYS_UNLINKAT, VM_AT_FDCWD, p, 0, 0));
+    uint32_t q = put_string("/rom/new", 64);
+    HXCHECK_EQ_INT(-VM_ENOENT, invoke_syscall(SYS_OPENAT, VM_AT_FDCWD, q, VM_O_RDONLY, 0));
+    HXCHECK_EQ_INT(-VM_EROFS, invoke_syscall(SYS_OPENAT, VM_AT_FDCWD, q, VM_O_WRONLY | VM_O_CREAT, 0));
+    HXCHECK_EQ_INT(-VM_EROFS, invoke_syscall(SYS_MKDIRAT, VM_AT_FDCWD, q, 0, 0));
+    HXCHECK_EQ_INT(-VM_EROFS, invoke_syscall(SYS_RENAMEAT, VM_AT_FDCWD, p, VM_AT_FDCWD, q));
+
+    uint32_t root = put_string("/rom", 128);
+    HXCHECK_EQ_INT(-VM_EISDIR, invoke_syscall(SYS_OPENAT, VM_AT_FDCWD, root, VM_O_RDONLY, 0));
+    fd = invoke_syscall(SYS_OPENAT, VM_AT_FDCWD, root, VM_O_DIRECTORY, 0);
+    HXREQUIRE(fd >= 3);
+    for (unsigned i = 0; i < 2; i++) {
+        HXREQUIRE_EQ_INT(0, invoke_syscall(SYS_READDIR, (uint32_t)fd, 0x80000000 + 512, 0, 0));
+        VmDirent e;
+        memcpy(&e, g_data + 512, sizeof e);
+        HXCHECK(strcmp(e.name, files[i].name) == 0 && e.size == files[i].size && e.type == VM_DT_REG);
+    }
+    HXCHECK_EQ_INT(1, invoke_syscall(SYS_READDIR, (uint32_t)fd, 0x80000000 + 512, 0, 0));
+    HXCHECK_EQ_INT(0, invoke_syscall(SYS_CLOSE, (uint32_t)fd, 0, 0, 0));
+    HXCHECK(vm_host_fs_unmount("rom"));
+    fixture_teardown();
+}
+
+/* A program on one runs in place: all it takes is its data, whichever
+ * way it's aligned it exits the same. */
+HXTEST(spawn_from_rom_runs_in_place) {
+    const char *elf_path = locate_minimal_elf();
+    if (!elf_path) {
+        printf("  SKIP  guest_minimal.elf not found\n");
+        return;
+    }
+    size_t   n;
+    uint8_t *elf = slurp(elf_path, &n);
+    HXREQUIRE(elf != NULL);
+    uint8_t *odd = malloc(n + 1);
+    HXREQUIRE(odd != NULL);
+    memcpy(odd + 1, elf, n);
+    const VmRomFile files[] = { { "even.elf", elf, (uint32_t)n }, { "odd.elf", odd + 1, (uint32_t)n } };
+
+    size_t took[2];
+    for (unsigned i = 0; i < 2; i++) {
+        HXREQUIRE(fixture_init());
+        HXREQUIRE(vm_host_fs_mount_rom("rom", files, 2));
+        HXREQUIRE(vm_sched_register_at(g_sys.sched, &g_cpu, 0) == 0);
+        g_sys.vms[0] = &g_cpu;
+        const size_t before = vm_system_local_bytes_used(&g_sys);
+        (void)invoke_syscall(SYS_SPAWN_AND_WAIT, put_string(i ? "/rom/odd.elf" : "/rom/even.elf", 0), 0, 0, 0);
+        HXREQUIRE_EQ_INT(g_cpu.block_reason, BLOCK_ON_CHILD);
+        took[i] = vm_system_local_bytes_used(&g_sys) - before;
+        const VmRegion *code = &g_sys.vms[g_cpu.block_child_vm]->regions[VM_REGION_CODE];
+        HXCHECK((code->base >= elf && code->base < elf + n) == (i == 0));
+        g_sys.sched->ready   &= ~(1ull << 0);
+        g_sys.sched->blocked |=  (1ull << 0);
+        int guard = 100000;
+        while (g_cpu.block_reason == BLOCK_ON_CHILD && guard-- > 0) vm_system_step(&g_sys);
+        HXREQUIRE(guard > 0);
+        HXCHECK_EQ_INT((int32_t)g_cpu.regs[VM_REG_A0], 0);
+        HXCHECK(vm_system_local_bytes_used(&g_sys) == before);
+        fixture_teardown();
+    }
+    HXCHECK(took[0] < took[1]);
+    HXCHECK(vm_system_local_required_xip(8, 16, 1) < vm_system_local_required(8, 16));
+    HXCHECK(vm_system_local_required_xip(8, 16, 8) == vm_system_local_required(8, 16));
+    free(odd);
+    free(elf);
+}
+
 /* The vm_host_fs_route_* functions are the entry point for hosts
  * that REPLACE vm_host_stdio with their own SYS_READ/SYS_WRITE
  * handlers (e.g., the 05_shell pipe transport on Cygwin). They

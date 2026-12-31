@@ -1,9 +1,9 @@
 /* ============================================================
  *  main.c — the M7's program: a heartbeat on LD1, Microgarbage OS's
- *  shell in a VM on each serial port, the USB one (CN13) and the UART
- *  (the ST-LINK's), both at once (vmhost.h), and the board's command
+ *  shell in a VM on each serial port that's open, the four USB ones (CN13)
+ *  and the UART (the ST-LINK's), all at once (vmhost.h), and the board's command
  *  line (shell.h) on RTT, and on a port when no guest has it. The PC's
- *  viewer makes CN13 a screen and a keyboard instead (lcdlink.h).
+ *  viewer makes the first USB port a screen and a keyboard instead (lcdlink.h).
  *  Public domain (CC0). No warranty.
  * ============================================================ */
 #include "board.h"
@@ -31,17 +31,15 @@ static void banner(void) {
     if (clk->error) printf("clock: staying on the HSI: %s\n", clk->error);
     if (g_usb_error) printf("usb: %s\n", g_usb_error);
     if (g_vm_error) printf("vm: %s\n", g_vm_error);
-    if (!g_vm_error) printf("There's an OS shell on each serial port, USB (CN13) and the UART: help for its commands.\n");
+    if (!g_vm_error) printf("There's an OS shell on each serial port, %u over USB (CN13) and the UART: help for its commands.\n", (unsigned)USB_PORTS);
     printf("The board's own commands: help, once the OS shell exits (or on RTT).\n");
 }
 
-static const struct { unsigned console; ShellConsole shell; } k_ports[VM_PORTS] = {
-    [VM_USB] = { CONSOLE_USB, SHELL_USB }, [VM_UART] = { CONSOLE_UART, SHELL_UART },
-};
+static unsigned console(VmPort port) { return port == VM_UART ? CONSOLE_UART : (unsigned)CONSOLE_USB << port; }
 
 /* The banner and the OS shell. */
 static void welcome(VmPort port) {
-    board_console_to(k_ports[port].console);
+    board_console_to(console(port));
     banner();
     if (vmhost_busy(port)) {
         printf("A guest is still running here: press Enter.\n");
@@ -49,7 +47,7 @@ static void welcome(VmPort port) {
         const char *err = vmhost_start(port, "shell");
         if (err) {
             printf("vm: the OS shell didn't start: %s\n", err);
-            shell_prompt(k_ports[port].shell);
+            shell_prompt(port);
         }
     }
     board_console_to(CONSOLE_RTT);
@@ -60,9 +58,9 @@ static void ended(VmPort port) {
         lcdlink_ended();
         return;
     }
-    board_console_to(k_ports[port].console);
+    board_console_to(console(port));
     printf("\nBack on the board's command line: vm shell for the OS shell.\n");
-    shell_prompt(k_ports[port].shell);
+    shell_prompt(port);
 }
 
 static void main_loop(void *arg) {
@@ -71,28 +69,33 @@ static void main_loop(void *arg) {
     welcome(VM_UART);                      /* nothing says when a terminal opens it */
     shell_prompt(SHELL_RTT);
 
-    uint32_t opens = 0;
-    bool     was_open = false, was_busy[VM_PORTS] = { false };
+    uint32_t opens[USB_PORTS] = { 0 };
+    bool     was_open[USB_PORTS] = { false }, was_busy[VM_PORTS] = { false };
     uint32_t next_beat = 0;
     for (;;) {
-        /* A terminal that just opened the USB port missed the banner,
-         * and gets the OS shell. One that comes back to a shell still
-         * running gets its prompt at Enter. */
-        uint32_t count = usb_cdc_opens();
-        bool open = usb_cdc_open(), again = count != opens;
-        opens = count;
-        if (open != was_open || again) lcdlink_reset(opens);
-        if (open && (!was_open || again)) welcome(VM_USB);
-        was_open = open;
+        /* A terminal that just opened a USB port missed the banner, and
+         * gets the OS shell: until then the port has none, nor its memory.
+         * One that comes back to a shell still running gets its prompt at
+         * Enter. */
+        for (unsigned p = 0; p < USB_PORTS; p++) {
+            uint32_t count = usb_cdc_opens(p);
+            bool open = usb_cdc_open(p), again = count != opens[p];
+            opens[p] = count;
+            if (p == VM_USB && (open != was_open[p] || again)) lcdlink_reset(count);
+            if (open && (!was_open[p] || again)) welcome(p);
+            was_open[p] = open;
+        }
 
         lcdlink_poll();
         int  c;
         /* While a guest runs on a port, what's typed there is its input. */
         if (!vmhost_busy(VM_USB) && !lcdlink_on())
-            while ((c = lcdlink_getc()) >= 0) shell_input(SHELL_USB, (char)c);
+            while ((c = lcdlink_getc()) >= 0) shell_input(VM_USB, (char)c);
+        for (unsigned p = VM_USB + 1; p < USB_PORTS; p++)
+            while (!vmhost_busy(p) && (c = usb_cdc_getc(p)) >= 0) shell_input(p, (char)c);
         while ((c = rtt_getc()) >= 0) shell_input(SHELL_RTT, (char)c);
         if (!vmhost_busy(VM_UART))
-            while ((c = board_uart_getc()) >= 0) shell_input(SHELL_UART, (char)c);
+            while ((c = board_uart_getc()) >= 0) shell_input(VM_UART, (char)c);
 
         vmhost_poll();
         for (VmPort p = 0; p < VM_PORTS; p++) {    /* whoever ended it */

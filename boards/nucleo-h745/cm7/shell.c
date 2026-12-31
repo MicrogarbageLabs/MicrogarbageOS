@@ -23,11 +23,12 @@ typedef struct {
     int      escape;                       /* inside an escape sequence: 1 after ESC, 2 after ESC [ */
     char     last;
 } Editor;
-static Editor       g_editor[3];
+static Editor       g_editor[SHELL_CONSOLES];
 static ShellConsole g_from;                /* the running command's */
 
-static const char *const k_ports[VM_PORTS] = { "usb", "uart" };
-static const char *const k_port_names[VM_PORTS] = { "the USB serial port (CN13)", "the UART" };
+static const char *const k_ports[] = { "usb1", "usb2", "usb3", "usb4", "uart" };
+#define PORT_ARGS "usb1|usb2|usb3|usb4|uart"
+_Static_assert(sizeof k_ports / sizeof k_ports[0] == VM_PORTS, "every port has a name");
 
 typedef struct {
     const char *name, *args, *help;
@@ -66,11 +67,15 @@ static void cmd_led(int argc, char **argv) {
 
 static void cmd_usb(int argc, char **argv) {
     (void)argc; (void)argv;
-    UsbCdcStatus s = usb_cdc_status();
-    printf("configured %s, DTR %s, terminal set %u baud (USB ignores it), %u bus resets\n",
-           s.configured ? "yes" : "no", s.dtr ? "on" : "off", (unsigned)s.baud, (unsigned)s.resets);
+    UsbCdcStatus s = usb_cdc_status(0);
+    printf("CN13: configured %s, %u bus resets\n", s.configured ? "yes" : "no", (unsigned)s.resets);
+    for (unsigned p = 0; p < USB_PORTS; p++) {
+        const UsbCdcStatus one = usb_cdc_status(p);
+        printf("%s: %s, opened %u times; %u baud, which USB ignores\n", k_ports[p], usb_cdc_open(p) ? "open" : "closed",
+               (unsigned)usb_cdc_opens(p), (unsigned)one.baud);
+    }
     if (board_clock()->usb48)
-        printf("48 MHz: PLL3, from the ST-LINK's crystal\n");
+        printf("48 MHz: PLL3, from the ST-LINK's 8 MHz\n");
     else
         printf("48 MHz: the HSI48, trim %s\n", (s.crs_isr & 1u) ? "locked to the host's frames"
                                                : (s.crs_isr & 6u) ? "warning or error" : "waiting");
@@ -84,10 +89,12 @@ static void cmd_reset(int argc, char **argv) {
     for (;;) {}
 }
 
-/* The port that's named, or else the one it's typed on (from RTT, CN13); or -1. */
+/* The port that's named, or else the one it's typed on (from RTT, the first
+ * USB one, which "usb" is too); or -1. */
 static int port_named(const char *name) {
-    if (!name) return g_from == SHELL_UART ? VM_UART : VM_USB;
-    for (int p = 0; p < VM_PORTS; p++)
+    if (!name) return g_from == SHELL_RTT ? VM_USB : (int)g_from;
+    if (!strcmp(name, "usb")) return VM_USB;
+    for (int p = 0; p < (int)VM_PORTS; p++)
         if (!strcmp(name, k_ports[p])) return p;
     return -1;
 }
@@ -95,24 +102,24 @@ static int port_named(const char *name) {
 static void cmd_vm(int argc, char **argv) {
     int port = argc == 2 || argc == 3 ? port_named(argc == 3 ? argv[2] : NULL) : -1;
     if (port < 0) {
-        printf("usage: vm %s [usb|uart]\n", vmhost_guests(VM_USB));
+        printf("usage: vm %s [" PORT_ARGS "]\n", vmhost_guests(VM_USB));
         return;
     }
     const char *err = vmhost_start((VmPort)port, argv[1]);
     if (err) printf("vm: %s\n", err);
-    else printf("%s is running, on %s\n", argv[1], k_port_names[port]);
+    else printf("%s is running, on %s\n", argv[1], k_ports[port]);
 }
 
 static void cmd_stop(int argc, char **argv) {
     int port = argc == 2 ? port_named(argv[1]) : -1;
     if (argc > 2 || (argc == 2 && port < 0)) {
-        printf("usage: stop [usb|uart]\n");
+        printf("usage: stop [" PORT_ARGS "]\n");
         return;
     }
-    for (int p = 0; p < VM_PORTS; p++) {
+    for (int p = 0; p < (int)VM_PORTS; p++) {
         if ((port >= 0 && port != p) || !vmhost_busy((VmPort)p)) continue;
         vmhost_stop((VmPort)p);
-        printf("ended what ran on %s\n", k_port_names[p]);
+        printf("ended what ran on %s\n", k_ports[p]);
     }
 }
 
@@ -158,9 +165,9 @@ static const Command k_commands[] = {
     { "help",  "",                        "this list",                       cmd_help },
     { "info",  "",                        "the chip, its clocks and uptime", cmd_info },
     { "led",   "green|yellow|red on|off|toggle", "an LED (green is the heartbeat)", cmd_led },
-    { "usb",   "",                        "the USB serial link",             cmd_usb },
-    { "vm",    "NAME [usb|uart]",         "run a built-in guest in a VM, here or on that port", cmd_vm },
-    { "stop",  "[usb|uart]",              "end the guests on that port, or on both", cmd_stop },
+    { "usb",   "",                        "the USB serial ports (CN13)",             cmd_usb },
+    { "vm",    "NAME [" PORT_ARGS "]", "run a built-in guest in a VM, here or on that port", cmd_vm },
+    { "stop",  "[" PORT_ARGS "]", "end the guests on that port, or on all of them", cmd_stop },
     { "mem",   "",                        "the memory, and the VMs' share",  cmd_mem },
     { "tasks", "",                        "the tasks' share of the processor since the last time, and their stacks", cmd_tasks },
     { "bench", "coremark|linpack|linpacks|whetstone|lcd|all",
@@ -190,12 +197,12 @@ static void run_line(char *line) {
     printf("%s: no such command (try help)\n", argv[0]);
 }
 
-static const unsigned k_consoles[] = {
-    [SHELL_USB] = CONSOLE_USB, [SHELL_RTT] = CONSOLE_RTT, [SHELL_UART] = CONSOLE_UART,
-};
+static unsigned console(ShellConsole of) {
+    return of == SHELL_RTT ? CONSOLE_RTT : of == VM_UART ? CONSOLE_UART : (unsigned)CONSOLE_USB << of;
+}
 
 void shell_prompt(ShellConsole to) {
-    board_console_to(k_consoles[to]);
+    board_console_to(console(to));
     board_console_write("> ", 2);
     board_console_to(CONSOLE_RTT);
 }
@@ -212,7 +219,7 @@ void shell_input(ShellConsole from, char c) {
     }
     char last = e->last;
     e->last = c;
-    board_console_to(k_consoles[from]);
+    board_console_to(console(from));
     if (c == 0x1B) {
         e->escape = 1;
     } else if (c == '\n' && last == '\r') {
@@ -226,7 +233,7 @@ void shell_input(ShellConsole from, char c) {
         run_line(e->line);
         vmhost_among_guests(false);
         /* It may have given this port to a guest. */
-        if (!(from == SHELL_USB && vmhost_busy(VM_USB)) && !(from == SHELL_UART && vmhost_busy(VM_UART)))
+        if (from == SHELL_RTT || !vmhost_busy(from))
             shell_prompt(from);
     } else if (c == 0x08 || c == 0x7F) {   /* backspace */
         if (e->len) {

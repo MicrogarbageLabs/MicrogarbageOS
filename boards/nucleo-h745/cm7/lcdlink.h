@@ -1,5 +1,6 @@
 /* ============================================================
- *  lcdlink.h — the USB serial port (CN13) as a screen and a keyboard
+ *  lcdlink.h — the first USB serial port (of CN13's) as a screen and a
+ *  keyboard. There is memory for one screen, so the others stay terminals.
  *
  *  A terminal that opens the port gets the shell. The PC's viewer
  *  (examples/09_display, viewer) opens it and says hello

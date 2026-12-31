@@ -1,6 +1,6 @@
 /* ============================================================
  *  guests.h — the guest ELFs built into the firmware (guests.c): the
- *  OS shell, and the programs that vmhost.c copies into /host.
+ *  OS shell, and the programs that are vmhost.c's /host.
  *  Public domain (CC0). No warranty.
  * ============================================================ */
 #ifndef BOARD_GUESTS_H

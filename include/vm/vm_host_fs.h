@@ -49,7 +49,7 @@
  *  Backends
  *  ---------------------------------------------------------------
  *
- *  Three backend kinds are implemented:
+ *  Four backend kinds are implemented:
  *
  *  HOST    — passthrough to a real directory on the host machine.
  *            Read-only by default; writability is a per-mount flag.
@@ -64,6 +64,11 @@
  *            /sd0. Writable unless hxfat_mount was given
  *            HXFAT_MOUNT_RDONLY. Long names are UTF-8; readdir cuts
  *            names past 63 bytes (VmDirent's name field).
+ *
+ *  ROM     — a flat, read-only directory of files that are in memory
+ *            already: a microcontroller's programs, in its flash. They
+ *            take no RAM, and a program spawned from here runs in
+ *            place too, so all it takes is its own data region.
  *
  *  ---------------------------------------------------------------
  *  Installation
@@ -230,7 +235,7 @@ bool vm_host_install_fs_atexit(VmSystem *sys);
  *  Every path the guest passes to a file syscall must start with
  *  "/<name>/". The <name> looks up an entry in this
  *  table; the rest of the path is the location within the
- *  mount's backend. Three backend kinds are supported:
+ *  mount's backend. Four backend kinds are supported:
  *
  *    HOST    — passes through to a real directory on the host's
  *              OS filesystem. ".." escapes are rejected. Read-only
@@ -300,6 +305,21 @@ bool vm_host_fs_mount_trashfs(const char *name, void *vol);
  * volume that isn't mounted. */
 struct HxFat;
 bool vm_host_fs_mount_hxfat(const char *name, struct HxFat *fs);
+
+/* Mount a table of files under <name>, read-only: it, the names and
+ * the bytes are used where they are, so they must outlive this mount
+ * and never change. Programs in it run in place (VM_BACKING_XIP):
+ * align each file to 4 bytes; one at an odd address is copied to RAM
+ * to run, as from any other mount.
+ *
+ * Returns false on an invalid or duplicate name, a full table, or no
+ * files. */
+typedef struct {
+    const char *name;             /* no slashes: there are no directories */
+    const void *data;
+    uint32_t    size;
+} VmRomFile;
+bool vm_host_fs_mount_rom(const char *name, const VmRomFile *files, unsigned count);
 
 /* Remove a mount by name. Returns true if the mount existed and
  * was removed; false if no such mount. Doesn't touch the

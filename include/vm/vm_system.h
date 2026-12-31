@@ -194,6 +194,12 @@ typedef struct {
     uint16_t max_vms;            /* default 8 */
     uint32_t spawn_data_kb;      /* default 16 */
 
+    /* How many of those VMs' code the local slab has room to copy. Fewer
+     * than max_vms will do where most programs run in place
+     * (VM_BACKING_XIP), as from a microcontroller's flash: those need no
+     * more than their data. */
+    uint16_t copied_vms;         /* default max_vms */
+
 } VmSystemConfig;
 
 /* ============================================================
@@ -466,6 +472,9 @@ bool vm_system_stop_child_of(VmSystem *sys, uint16_t parent, uint8_t exit_code);
  * bound including slab overhead. */
 size_t vm_system_local_required(uint16_t max_vms,
                                 uint32_t spawn_data_kb);
+/* The same with room to copy the code of only copied_vms of them. */
+size_t vm_system_local_required_xip(uint16_t max_vms, uint32_t spawn_data_kb,
+                                    uint16_t copied_vms);
 
 /* ============================================================
  *  Execution

@@ -34,8 +34,8 @@ static VmHostTerm   g_console;
  * more lines above; a bigger one in 1 bit gets bigger letters. */
 static TermCell     g_cells[TERM_CELLS(53, 30, 40)] __attribute__((section(".axibss")));
 
-static uint32_t room(void *ctx) { (void)ctx; return (uint32_t)usb_cdc_tx_room(); }
-static void write(void *ctx, const uint8_t *data, uint32_t n) { (void)ctx; usb_cdc_write((const char *)data, n); }
+static uint32_t room(void *ctx) { (void)ctx; return (uint32_t)usb_cdc_tx_room(0); }
+static void write(void *ctx, const uint8_t *data, uint32_t n) { (void)ctx; usb_cdc_write(0, (const char *)data, n); }
 
 static void refuse(const char *why) {
     uint8_t packet[LINK_HEADER + 240];
@@ -62,7 +62,7 @@ static void start(const LinkHello *h) {
     DisplayInfo info = { .width = h->width, .height = h->height, .format = h->format, .grey = h->grey,
                          .scale = h->letters, .align_x = h->format == GFX_1BIT ? 8 : 1, .align_y = 1 };
     vmhost_stop(VM_USB);
-    usb_cdc_tx_drop();
+    usb_cdc_tx_drop(0);
     g_on = true;
     g_drawing = false;
     memset(&g_reader, 0, sizeof g_reader);
@@ -82,7 +82,7 @@ static void start(const LinkHello *h) {
         return;
     }
     g_drawing = true;
-    printf("\nThe USB port is a screen, %ux%u.\n", (unsigned)h->width, (unsigned)h->height);
+    printf("\nUSB port 1 is a screen, %ux%u.\n", (unsigned)h->width, (unsigned)h->height);
 }
 
 void lcdlink_reset(uint32_t opens) {
@@ -93,16 +93,16 @@ void lcdlink_reset(uint32_t opens) {
     vmhost_stop(VM_USB);
     screen_close();
     vmhost_set_console(VM_USB, NULL);
-    usb_cdc_tx_drop();
+    usb_cdc_tx_drop(0);
     g_on = g_drawing = false;
-    printf("\nThe USB port is a terminal's again.\n");
+    printf("\nUSB port 1 is a terminal's again.\n");
 }
 
 static bool listen(void) {
     LinkHello hello;
     bool      heard = false, any = false;
     int       c;
-    while (!heard && sizeof g_typed - g_count >= LINK_HELLO_BYTES && (c = usb_cdc_getc()) >= 0) {
+    while (!heard && sizeof g_typed - g_count >= LINK_HELLO_BYTES && (c = usb_cdc_getc(0)) >= 0) {
         uint8_t  out[LINK_HELLO_BYTES];
         unsigned n = link_listen(&g_listener, (uint8_t)c, out, &hello, &heard);
         for (unsigned i = 0; i < n; i++) g_typed[(g_head + g_count++) % sizeof g_typed] = out[i];
@@ -116,7 +116,7 @@ static bool take_packets(uint32_t now) {
     LinkHello hello;
     bool any = false;
     int  c;
-    while ((c = usb_cdc_getc()) >= 0) {
+    while ((c = usb_cdc_getc(0)) >= 0) {
         any = true;
         if (!link_read(&g_reader, (uint8_t)c)) continue;
         const uint8_t *d = g_reader.data;
@@ -140,7 +140,7 @@ static bool take_packets(uint32_t now) {
 bool lcdlink_on(void) { return g_on; }
 
 bool lcdlink_poll(void) {
-    if (usb_cdc_opens() != g_opens) return false;
+    if (usb_cdc_opens(0) != g_opens) return false;
     if (!g_on) return listen();
     uint32_t now = host_platform_monotonic_ms(NULL);
     bool     any = take_packets(now);

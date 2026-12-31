@@ -3,8 +3,9 @@
  *  DMA: the CPU moves every packet through the core's FIFOs, from the
  *  interrupt. The init order follows ST's (RM0399, and its USB driver).
  *
- *  Endpoints: 0 control; 1 bulk IN and OUT (the data); 2 interrupt IN
- *  (CDC's notifications, which this never sends, but the class wants).
+ *  Endpoints: 0 control; and for port p, 2p+1 bulk IN and OUT (the data)
+ *  and 2p+2 interrupt IN (CDC's notifications, which this never sends, but
+ *  the class wants). Its interfaces are 2p and 2p+1.
  *  Public domain (CC0). No warranty.
  * ============================================================ */
 #include "usb_cdc.h"
@@ -16,46 +17,55 @@
 #include <string.h>
 
 enum { EP0_SIZE = 64, DATA_SIZE = 64, NOTIFY_SIZE = 16 };
-enum { EP_DATA = 1, EP_NOTIFY = 2, EP_COUNT = 9 };   /* the core has 9 each way */
+enum { EP_COUNT = 9 };                     /* the core has 9 each way */
+#define EP_DATA(p)   (2u * (p) + 1u)
+#define EP_NOTIFY(p) (2u * (p) + 2u)
+_Static_assert(EP_NOTIFY(USB_PORTS - 1) < EP_COUNT, "more ports than endpoints");
 
 /* The core's 4 KB of FIFO RAM, in words: one receive FIFO for every OUT
  * endpoint, and a transmit FIFO for each IN one. */
-enum { RX_WORDS = 128, TX0_WORDS = 64, TX1_WORDS = 128, TX2_WORDS = 16 };
+enum { RX_WORDS = 128, TX0_WORDS = 64, DATA_WORDS = 128, NOTIFY_WORDS = 16 };
+_Static_assert(RX_WORDS + TX0_WORDS + USB_PORTS * (DATA_WORDS + NOTIFY_WORDS) <= 1024, "more FIFOs than RAM");
 
 /* ---- Descriptors -------------------------------------------------------- */
 
 static const uint8_t k_device[18] = {
     18, 1,                  /* device */
     0x00, 0x02,             /* USB 2.0 */
-    0x02, 0x00, 0x00,       /* class: communications */
+    0xEF, 0x02, 0x01,       /* class: functions of several interfaces each */
     EP0_SIZE,
     0x09, 0x12, 0x01, 0x00, /* 1209:0001, pid.codes's test ID */
-    0x00, 0x01,             /* device version 1.00 */
+    0x00, 0x02,             /* device version 2.00: 1.00 had one port, and Windows remembers */
     1, 2, 3,                /* strings: maker, product, serial */
     1,                      /* configurations */
 };
 
-static const uint8_t k_config[67] = {
-    9, 2, 67, 0, 2, 1, 0, 0x80, 50,  /* 2 interfaces, bus powered, 100 mA */
-    /* Interface 0: communications, ACM, no AT command protocol (so
-     * ModemManager leaves the port alone). */
-    9, 4, 0, 0, 1, 0x02, 0x02, 0x00, 0,
-    5, 0x24, 0x00, 0x10, 0x01,       /* CDC header, version 1.10 */
-    5, 0x24, 0x01, 0x00, 1,          /* call management: data on interface 1 */
-    4, 0x24, 0x02, 0x02,             /* ACM: line coding and control lines */
-    5, 0x24, 0x06, 0, 1,             /* union: interface 0 controls 1 */
-    7, 5, 0x80 | EP_NOTIFY, 3, NOTIFY_SIZE, 0, 16,
-    /* Interface 1: data */
-    9, 4, 1, 0, 2, 0x0A, 0x00, 0x00, 0,
-    7, 5, EP_DATA, 2, DATA_SIZE, 0, 0,
-    7, 5, 0x80 | EP_DATA, 2, DATA_SIZE, 0, 0,
+enum { FUNCTION_SIZE = 66, CONFIG_SIZE = 9 + USB_PORTS * FUNCTION_SIZE };
+/* Port p's association, and its two interfaces. The first: communications,
+ * ACM, no AT command protocol (so ModemManager leaves the port alone). */
+#define FUNCTION(p)                                                                   \
+    8, 11, 2 * (p), 2, 0x02, 0x02, 0x00, 4 + (p),                                     \
+    9, 4, 2 * (p), 0, 1, 0x02, 0x02, 0x00, 4 + (p),                                   \
+    5, 0x24, 0x00, 0x10, 0x01,             /* CDC header, version 1.10 */             \
+    5, 0x24, 0x01, 0x00, 2 * (p) + 1,      /* call management: data on the second */  \
+    4, 0x24, 0x02, 0x02,                   /* ACM: line coding and control lines */   \
+    5, 0x24, 0x06, 2 * (p), 2 * (p) + 1,   /* union: the first controls the second */ \
+    7, 5, 0x80 | EP_NOTIFY(p), 3, NOTIFY_SIZE, 0, 16,                                 \
+    9, 4, 2 * (p) + 1, 0, 2, 0x0A, 0x00, 0x00, 0,                                     \
+    7, 5, EP_DATA(p), 2, DATA_SIZE, 0, 0,                                             \
+    7, 5, 0x80 | EP_DATA(p), 2, DATA_SIZE, 0, 0
+
+static const uint8_t k_config[] = {
+    9, 2, CONFIG_SIZE & 0xFF, CONFIG_SIZE >> 8, 2 * USB_PORTS, 1, 0, 0x80, 50,   /* bus powered, 100 mA */
+    FUNCTION(0), FUNCTION(1), FUNCTION(2), FUNCTION(3),
 };
+_Static_assert(USB_PORTS == 4 && sizeof k_config == CONFIG_SIZE, "k_config has every port");
 
 static uint8_t g_string[2 + 2 * 32];
 
 /* A string descriptor, built in g_string; its length. */
 static uint32_t make_string(uint8_t index) {
-    char        serial[25];
+    char        serial[25], name[] = "Console 1";
     const char *s;
     if (index == 0) {                      /* the languages: US English */
         static const uint8_t langs[4] = { 4, 3, 0x09, 0x04 };
@@ -64,7 +74,10 @@ static uint32_t make_string(uint8_t index) {
     }
     if (index == 1) s = "Microgarbage OS";
     else if (index == 2) s = "Nucleo-H745ZI-Q console";
-    else {                                 /* the chip's unique ID, in hex */
+    else if (index >= 4) {                 /* a port's own */
+        name[sizeof name - 2] = (char)('1' + index - 4);
+        s = name;
+    } else {                                 /* 3: the chip's unique ID, in hex */
         static const char hex[] = "0123456789ABCDEF";
         for (int w = 0; w < 3; w++)
             for (int d = 0; d < 8; d++)
@@ -88,24 +101,36 @@ static enum { EP0_IDLE, EP0_DATA_IN, EP0_STATUS_OUT, EP0_DATA_OUT, EP0_STATUS_IN
 static uint8_t  g_setup[8];
 static uint8_t  g_ep0_out[EP0_SIZE];       /* a control write's data */
 static uint32_t g_ep0_out_len;
-static bool     g_zlp;                     /* a control read still owes a zero-length packet */
+static const uint8_t *g_ep0_in;            /* what's left of a control read */
+static uint32_t g_ep0_in_len;
+static bool     g_zlp;                     /* it still owes a zero-length packet */
 static uint8_t  g_config_value;
-static uint8_t  g_line_coding[7] = { 0x00, 0xC2, 0x01, 0x00, 0, 0, 8 };   /* 115200 8N1 */
-static volatile bool     g_configured, g_dtr;
-static volatile uint32_t g_resets, g_opens;
+static unsigned g_coding_port;             /* whose line coding that is */
+static volatile bool     g_configured;
+static volatile uint32_t g_resets;
 
-/* From the host: the interrupt writes rx_head, the program reads rx_tail.
- * Endpoint 1 OUT is only armed with room for a whole packet; otherwise
- * it NAKs the host until usb_cdc_getc makes room. */
-static uint8_t           g_rx[512];
-static volatile uint32_t g_rx_head, g_rx_tail;
-static volatile bool     g_rx_paused;
-
-/* To the host: the program writes tx_head, the interrupt reads tx_tail. */
-static uint8_t           g_tx[2048];
-static volatile uint32_t g_tx_head, g_tx_tail;
-static volatile bool     g_tx_busy;
-static bool              g_tx_full;       /* the last packet was: the host waits for more */
+enum { RX_SIZE = 512, TX_SIZE = 2048 };
+#define LINE_CODING { 0x00, 0xC2, 0x01, 0x00, 0, 0, 8 }    /* 115200 8N1 */
+typedef struct {
+    /* From the host: the interrupt writes rx_head, the program reads rx_tail.
+     * The OUT endpoint is only armed with room for a whole packet; otherwise
+     * it NAKs the host until usb_cdc_getc makes room. */
+    volatile uint32_t rx_head, rx_tail;
+    /* To the host: the program writes tx_head, the interrupt reads tx_tail. */
+    volatile uint32_t tx_head, tx_tail;
+    volatile uint32_t opens;
+    volatile bool     rx_paused, tx_busy, dtr;
+    bool              tx_full;             /* the last packet was: the host waits for more */
+    uint8_t           line_coding[7];
+    PreMutex          write_mutex;         /* the tasks that write */
+} Port;
+static uint8_t g_rx[USB_PORTS][RX_SIZE], g_tx[USB_PORTS][TX_SIZE];
+static Port g_ports[USB_PORTS] = {
+    { .line_coding = LINE_CODING, .write_mutex = PRE_MUTEX_INIT },
+    { .line_coding = LINE_CODING, .write_mutex = PRE_MUTEX_INIT },
+    { .line_coding = LINE_CODING, .write_mutex = PRE_MUTEX_INIT },
+    { .line_coding = LINE_CODING, .write_mutex = PRE_MUTEX_INIT },
+};
 
 static uint32_t irq_save(void) {
     uint32_t primask;
@@ -153,13 +178,13 @@ static void ep0_out_arm(bool enable) {
     if (enable) OTG_DOEPCTL(0) |= OTG_EPCTL_EPENA | OTG_EPCTL_CNAK;
 }
 
-static void data_out_arm(void) {
-    OTG_DOEPTSIZ(EP_DATA) = (1u << 19) | DATA_SIZE;
-    OTG_DOEPCTL(EP_DATA) |= OTG_EPCTL_EPENA | OTG_EPCTL_CNAK;
+static void data_out_arm(unsigned port) {
+    OTG_DOEPTSIZ(EP_DATA(port)) = (1u << 19) | DATA_SIZE;
+    OTG_DOEPCTL(EP_DATA(port)) |= OTG_EPCTL_EPENA | OTG_EPCTL_CNAK;
 }
 
-static uint32_t rx_room(void) {
-    return (g_rx_tail - g_rx_head - 1u) % sizeof g_rx;
+static uint32_t rx_room(const Port *p) {
+    return (p->rx_tail - p->rx_head - 1u) % RX_SIZE;
 }
 
 /* Starts the next IN packet, if there's data and none is in flight. Runs
@@ -167,19 +192,20 @@ static uint32_t rx_room(void) {
  * after the first, for good, whatever the FIFO's size, and 4 were no faster
  * for a screen (lcdlink.h). The host hands on what it has when a
  * packet comes that isn't full, so after a full last one goes an empty one. */
-static void tx_kick(void) {
-    if (g_tx_busy || !g_configured) return;
-    uint32_t head = g_tx_head, tail = g_tx_tail, n = 0;
+static void tx_kick(unsigned port) {
+    Port *p = &g_ports[port];
+    if (p->tx_busy || !g_configured) return;
+    uint32_t head = p->tx_head, tail = p->tx_tail, n = 0;
     uint8_t  packet[DATA_SIZE];
     while (tail != head && n < DATA_SIZE) {
-        packet[n++] = g_tx[tail];
-        tail = (tail + 1u) % sizeof g_tx;
+        packet[n++] = g_tx[port][tail];
+        tail = (tail + 1u) % TX_SIZE;
     }
-    if (!n && !g_tx_full) return;
-    g_tx_full = n && n % DATA_SIZE == 0;
-    g_tx_tail = tail;
-    g_tx_busy = true;
-    ep_in_start(EP_DATA, packet, n, DATA_SIZE);
+    if (!n && !p->tx_full) return;
+    p->tx_full = n && n % DATA_SIZE == 0;
+    p->tx_tail = tail;
+    p->tx_busy = true;
+    ep_in_start(EP_DATA(port), packet, n, DATA_SIZE);
 }
 
 /* ---- Control transfers on endpoint 0 ------------------------------------ */
@@ -191,11 +217,23 @@ static void ep0_stall(void) {
     ep0_out_arm(false);
 }
 
+/* A packet at a time: endpoint 0 counts only 127 bytes and 3 packets in a
+ * transfer (its DIEPTSIZ is narrower), and the configuration is longer. */
+static void ep0_send_next(void) {
+    const uint8_t *data = g_ep0_in;
+    uint32_t       n    = g_ep0_in_len < EP0_SIZE ? g_ep0_in_len : EP0_SIZE;
+    g_ep0_in     += n;
+    g_ep0_in_len -= n;
+    ep_in_start(0, data, n, EP0_SIZE);
+}
+
 static void ep0_send(const uint8_t *data, uint32_t len, uint16_t asked) {
     if (len > asked) len = asked;
+    g_ep0_in     = data;
+    g_ep0_in_len = len;
     g_zlp   = len && len < asked && len % EP0_SIZE == 0;
     g_stage = EP0_DATA_IN;
-    ep_in_start(0, data, len, EP0_SIZE);
+    ep0_send_next();
 }
 
 static void ep0_ack(void) {                /* the status stage: an empty IN */
@@ -205,22 +243,27 @@ static void ep0_ack(void) {                /* the status stage: an empty IN */
 
 static void set_configuration(uint8_t value) {
     g_config_value = value;
-    if (value == 0) {
-        g_configured = g_dtr = false;
-        OTG_DIEPCTL(EP_DATA) &= ~OTG_EPCTL_USBAEP;
-        OTG_DOEPCTL(EP_DATA) &= ~OTG_EPCTL_USBAEP;
-        OTG_DIEPCTL(EP_NOTIFY) &= ~OTG_EPCTL_USBAEP;
-        return;
+    g_configured = false;
+    for (unsigned i = 0; i < USB_PORTS; i++) {
+        const uint32_t data = EP_DATA(i), notify = EP_NOTIFY(i);
+        Port *p = &g_ports[i];
+        if (value == 0) {
+            p->dtr = false;
+            OTG_DIEPCTL(data) &= ~OTG_EPCTL_USBAEP;
+            OTG_DOEPCTL(data) &= ~OTG_EPCTL_USBAEP;
+            OTG_DIEPCTL(notify) &= ~OTG_EPCTL_USBAEP;
+            continue;
+        }
+        OTG_DIEPCTL(data) = OTG_EPCTL_USBAEP | (2u << 18) | (data << 22) | OTG_EPCTL_SD0PID | DATA_SIZE;
+        OTG_DOEPCTL(data) = OTG_EPCTL_USBAEP | (2u << 18) | OTG_EPCTL_SD0PID | DATA_SIZE;
+        OTG_DIEPCTL(notify) = OTG_EPCTL_USBAEP | (3u << 18) | (notify << 22) | OTG_EPCTL_SD0PID | NOTIFY_SIZE;
+        OTG_DAINTMSK |= (1u << data) | (1u << (16u + data));
+        p->rx_head = p->rx_tail = 0;
+        p->tx_tail = p->tx_head;
+        p->rx_paused = p->tx_busy = p->tx_full = false;
+        data_out_arm(i);
     }
-    OTG_DIEPCTL(EP_DATA) = OTG_EPCTL_USBAEP | (2u << 18) | (EP_DATA << 22) | OTG_EPCTL_SD0PID | DATA_SIZE;
-    OTG_DOEPCTL(EP_DATA) = OTG_EPCTL_USBAEP | (2u << 18) | OTG_EPCTL_SD0PID | DATA_SIZE;
-    OTG_DIEPCTL(EP_NOTIFY) = OTG_EPCTL_USBAEP | (3u << 18) | (EP_NOTIFY << 22) | OTG_EPCTL_SD0PID | NOTIFY_SIZE;
-    OTG_DAINTMSK |= (1u << EP_DATA) | (1u << (16 + EP_DATA));
-    g_rx_head = g_rx_tail = 0;
-    g_tx_tail = g_tx_head;
-    g_rx_paused = g_tx_busy = g_tx_full = false;
-    g_configured = true;
-    data_out_arm();
+    g_configured = value != 0;
 }
 
 static void handle_setup(void) {
@@ -228,6 +271,7 @@ static void handle_setup(void) {
     uint8_t  type = g_setup[0], request = g_setup[1];
     uint16_t value  = (uint16_t)(g_setup[2] | g_setup[3] << 8);
     uint16_t length = (uint16_t)(g_setup[6] | g_setup[7] << 8);
+    unsigned port   = g_setup[4] / 2u;     /* an interface's */
 
     switch (type) {
     case 0x80:                             /* standard, device, to the host */
@@ -235,7 +279,7 @@ static void handle_setup(void) {
             uint8_t kind = (uint8_t)(value >> 8), index = (uint8_t)value;
             if (kind == 1) { ep0_send(k_device, sizeof k_device, length); return; }
             if (kind == 2) { ep0_send(k_config, sizeof k_config, length); return; }
-            if (kind == 3 && index <= 3) { ep0_send(g_string, make_string(index), length); return; }
+            if (kind == 3 && index < 4 + USB_PORTS) { ep0_send(g_string, make_string(index), length); return; }
             break;                         /* others (the qualifier: full speed only): stall */
         }
         if (request == 0) { ep0_send(zero, 2, length); return; }              /* GET_STATUS */
@@ -262,21 +306,24 @@ static void handle_setup(void) {
         if (request == 1) { ep0_ack(); return; }
         break;
     case 0x21:                             /* CDC, interface, from the host */
-        if (request == 0x20 && length == sizeof g_line_coding) {        /* SET_LINE_CODING */
+        if (port >= USB_PORTS) break;
+        if (request == 0x20 && length == sizeof g_ports[port].line_coding) {   /* SET_LINE_CODING */
+            g_coding_port = port;
             g_stage = EP0_DATA_OUT;
             g_ep0_out_len = 0;
             ep0_out_arm(true);
             return;
         }
         if (request == 0x22) {             /* SET_CONTROL_LINE_STATE: DTR [0], RTS [1] */
-            if ((value & 1u) && !g_dtr) g_opens++;
-            g_dtr = value & 1u;
+            if ((value & 1u) && !g_ports[port].dtr) g_ports[port].opens++;
+            g_ports[port].dtr = value & 1u;
             { ep0_ack(); return; }
         }
         if (request == 0x23) { ep0_ack(); return; }                          /* SEND_BREAK */
         break;
     case 0xA1:                             /* CDC, interface, to the host */
-        if (request == 0x21) { ep0_send(g_line_coding, sizeof g_line_coding, length); return; }
+        if (port >= USB_PORTS) break;
+        if (request == 0x21) { ep0_send(g_ports[port].line_coding, sizeof g_ports[port].line_coding, length); return; }
         break;
     }
     ep0_stall();
@@ -284,9 +331,9 @@ static void handle_setup(void) {
 
 static void ep0_in_done(void) {
     if (g_stage == EP0_DATA_IN) {
-        if (g_zlp) {
-            g_zlp = false;
-            ep_in_start(0, NULL, 0, EP0_SIZE);
+        if (g_ep0_in_len || g_zlp) {
+            if (!g_ep0_in_len) g_zlp = false;
+            ep0_send_next();
             return;
         }
         g_stage = EP0_STATUS_OUT;          /* the host's empty OUT, next */
@@ -299,8 +346,8 @@ static void ep0_in_done(void) {
 
 static void ep0_out_done(void) {
     if (g_stage == EP0_DATA_OUT) {
-        if (g_ep0_out_len >= sizeof g_line_coding)
-            memcpy(g_line_coding, g_ep0_out, sizeof g_line_coding);
+        uint8_t *coding = g_ports[g_coding_port].line_coding;
+        if (g_ep0_out_len >= sizeof g_ports[0].line_coding) memcpy(coding, g_ep0_out, sizeof g_ports[0].line_coding);
         ep0_ack();
     } else if (g_stage == EP0_STATUS_OUT) {
         g_stage = EP0_IDLE;
@@ -328,10 +375,10 @@ static void bus_reset(void) {
     OTG_DIEPMSK  = OTG_EPINT_XFRC;
     OTG_DOEPMSK  = OTG_EPINT_XFRC | OTG_DOEPINT_STUP;
     OTG_DCFG &= ~(0x7Fu << 4);             /* address 0 */
-    g_configured = g_dtr = false;
+    g_configured = false;
+    for (unsigned i = 0; i < USB_PORTS; i++) g_ports[i].dtr = g_ports[i].tx_busy = false;
     g_config_value = 0;
     g_stage = EP0_IDLE;
-    g_tx_busy = false;
     g_resets++;
     ep0_out_arm(false);
 }
@@ -355,12 +402,13 @@ static void rx_pop(void) {
             uint32_t take = n < sizeof g_ep0_out - g_ep0_out_len ? n : sizeof g_ep0_out - g_ep0_out_len;
             memcpy(g_ep0_out + g_ep0_out_len, packet, take);
             g_ep0_out_len += take;
-        } else if (ep == EP_DATA) {
-            uint32_t head = g_rx_head;
-            for (uint32_t i = 0; i < n && rx_room(); i++) {
-                g_rx[head] = packet[i];
-                head = (head + 1u) % sizeof g_rx;
-                g_rx_head = head;
+        } else if (ep & 1u && ep / 2u < USB_PORTS) {
+            Port    *p = &g_ports[ep / 2u];
+            uint32_t head = p->rx_head;
+            for (uint32_t i = 0; i < n && rx_room(p); i++) {
+                g_rx[ep / 2u][head] = packet[i];
+                head = (head + 1u) % RX_SIZE;
+                p->rx_head = head;
             }
         }
     }                                      /* the rest carry no data */
@@ -382,13 +430,13 @@ void OTG_FS_IRQHandler(void) {
             if (f & OTG_EPINT_XFRC) ep0_out_done();     /* before a SETUP that follows it */
             if (f & OTG_DOEPINT_STUP) handle_setup();
         }
-        if (daint & (1u << (16 + EP_DATA))) {
-            uint32_t f = OTG_DOEPINT(EP_DATA);
-            OTG_DOEPINT(EP_DATA) = f;
-            if (f & OTG_EPINT_XFRC) {
-                if (rx_room() >= DATA_SIZE) data_out_arm();
-                else g_rx_paused = true;
-            }
+        for (unsigned i = 0; i < USB_PORTS; i++) {
+            if (!(daint & (1u << (16u + EP_DATA(i))))) continue;
+            uint32_t f = OTG_DOEPINT(EP_DATA(i));
+            OTG_DOEPINT(EP_DATA(i)) = f;
+            if (!(f & OTG_EPINT_XFRC)) continue;
+            if (rx_room(&g_ports[i]) >= DATA_SIZE) data_out_arm(i);
+            else g_ports[i].rx_paused = true;
         }
     }
     if (sts & OTG_GINT_IEPINT) {
@@ -398,13 +446,13 @@ void OTG_FS_IRQHandler(void) {
             OTG_DIEPINT(0) = f & 0xFB7Fu;
             if (f & OTG_EPINT_XFRC) ep0_in_done();
         }
-        if (daint & (1u << EP_DATA)) {
-            uint32_t f = OTG_DIEPINT(EP_DATA);
-            OTG_DIEPINT(EP_DATA) = f & 0xFB7Fu;
-            if (f & OTG_EPINT_XFRC) {
-                g_tx_busy = false;
-                tx_kick();
-            }
+        for (unsigned i = 0; i < USB_PORTS; i++) {
+            if (!(daint & (1u << EP_DATA(i)))) continue;
+            uint32_t f = OTG_DIEPINT(EP_DATA(i));
+            OTG_DIEPINT(EP_DATA(i)) = f & 0xFB7Fu;
+            if (!(f & OTG_EPINT_XFRC)) continue;
+            g_ports[i].tx_busy = false;
+            tx_kick(i);
         }
     }
     if (sts & OTG_GINT_USBRST) {
@@ -484,8 +532,13 @@ const char *usb_cdc_init(void) {
     OTG_DCFG = (OTG_DCFG & ~3u) | 3u;      /* full speed, the internal PHY */
     OTG_GRXFSIZ  = RX_WORDS;
     OTG_DIEPTXF0 = (TX0_WORDS << 16) | RX_WORDS;
-    OTG_DIEPTXF(1) = (TX1_WORDS << 16) | (RX_WORDS + TX0_WORDS);
-    OTG_DIEPTXF(2) = (TX2_WORDS << 16) | (RX_WORDS + TX0_WORDS + TX1_WORDS);
+    uint32_t at = RX_WORDS + TX0_WORDS;
+    for (unsigned i = 0; i < USB_PORTS; i++) {
+        OTG_DIEPTXF(EP_DATA(i)) = ((uint32_t)DATA_WORDS << 16) | at;
+        at += DATA_WORDS;
+        OTG_DIEPTXF(EP_NOTIFY(i)) = ((uint32_t)NOTIFY_WORDS << 16) | at;
+        at += NOTIFY_WORDS;
+    }
     flush_tx_fifos();
     OTG_GRSTCTL = OTG_GRSTCTL_RXFFLSH;
     wait_ms(&OTG_GRSTCTL, OTG_GRSTCTL_RXFFLSH, 0, 10);
@@ -506,66 +559,68 @@ const char *usb_cdc_init(void) {
     return NULL;
 }
 
-bool usb_cdc_open(void) {
-    return g_configured && g_dtr;
+bool usb_cdc_open(unsigned port) {
+    return g_configured && g_ports[port].dtr;
 }
 
-static PreMutex g_write_mutex = PRE_MUTEX_INIT;    /* the tasks that write */
-
-void usb_cdc_write(const char *data, size_t len) {
-    if (!usb_cdc_open()) return;
-    pre_mutex_lock(&g_write_mutex);
-    uint32_t head = g_tx_head;
+void usb_cdc_write(unsigned port, const char *data, size_t len) {
+    if (!usb_cdc_open(port)) return;
+    Port *p = &g_ports[port];
+    pre_mutex_lock(&p->write_mutex);
+    uint32_t head = p->tx_head;
     while (len--) {
-        uint32_t next = (head + 1u) % sizeof g_tx;
-        if (next == g_tx_tail) break;      /* full: drop the rest */
-        g_tx[head] = (uint8_t)*data++;
+        uint32_t next = (head + 1u) % TX_SIZE;
+        if (next == p->tx_tail) break;     /* full: drop the rest */
+        g_tx[port][head] = (uint8_t)*data++;
         head = next;
     }
     __asm__ volatile("" ::: "memory");
-    g_tx_head = head;
+    p->tx_head = head;
     uint32_t primask = irq_save();
-    tx_kick();
+    tx_kick(port);
     irq_restore(primask);
-    pre_mutex_unlock(&g_write_mutex);
+    pre_mutex_unlock(&p->write_mutex);
 }
 
-size_t usb_cdc_tx_room(void) {
-    return (g_tx_tail - g_tx_head - 1u) % sizeof g_tx;
+size_t usb_cdc_tx_room(unsigned port) {
+    return (g_ports[port].tx_tail - g_ports[port].tx_head - 1u) % TX_SIZE;
 }
 
-void usb_cdc_tx_drop(void) {
-    pre_mutex_lock(&g_write_mutex);
+void usb_cdc_tx_drop(unsigned port) {
+    Port *p = &g_ports[port];
+    pre_mutex_lock(&p->write_mutex);
     uint32_t primask = irq_save();
-    g_tx_tail = g_tx_head;
+    p->tx_tail = p->tx_head;
     irq_restore(primask);
-    pre_mutex_unlock(&g_write_mutex);
+    pre_mutex_unlock(&p->write_mutex);
 }
 
-uint32_t usb_cdc_opens(void) { return g_opens; }
+uint32_t usb_cdc_opens(unsigned port) { return g_ports[port].opens; }
 
-int usb_cdc_getc(void) {
-    uint32_t tail = g_rx_tail;
-    if (tail == g_rx_head) return -1;
-    int c = g_rx[tail];
-    g_rx_tail = (tail + 1u) % sizeof g_rx;
-    if (g_rx_paused && rx_room() >= DATA_SIZE) {
+int usb_cdc_getc(unsigned port) {
+    Port *p = &g_ports[port];
+    uint32_t tail = p->rx_tail;
+    if (tail == p->rx_head) return -1;
+    int c = g_rx[port][tail];
+    p->rx_tail = (tail + 1u) % RX_SIZE;
+    if (p->rx_paused && rx_room(p) >= DATA_SIZE) {
         uint32_t primask = irq_save();
-        if (g_rx_paused) {
-            g_rx_paused = false;
-            data_out_arm();
+        if (p->rx_paused) {
+            p->rx_paused = false;
+            data_out_arm(port);
         }
         irq_restore(primask);
     }
     return c;
 }
 
-UsbCdcStatus usb_cdc_status(void) {
+UsbCdcStatus usb_cdc_status(unsigned port) {
+    const Port *p = &g_ports[port];
     return (UsbCdcStatus){
         .configured = g_configured,
-        .dtr        = g_dtr,
-        .baud       = (uint32_t)g_line_coding[0] | (uint32_t)g_line_coding[1] << 8 |
-                      (uint32_t)g_line_coding[2] << 16 | (uint32_t)g_line_coding[3] << 24,
+        .dtr        = p->dtr,
+        .baud       = (uint32_t)p->line_coding[0] | (uint32_t)p->line_coding[1] << 8 |
+                      (uint32_t)p->line_coding[2] << 16 | (uint32_t)p->line_coding[3] << 24,
         .resets     = g_resets,
         .crs_isr    = CRS_ISR,
     };

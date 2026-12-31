@@ -135,18 +135,19 @@ void serial_close(Serial *s) {
     free(s);
 }
 
-/* udev names the ports after what's on them. */
+/* udev names the ports after what's on them. A board may have several: the
+ * screen goes on its first, whose name comes first too (...-if00). */
 bool serial_find(char *port, size_t size) {
     static const char k_dir[] = "/dev/serial/by-id";
     DIR           *d = opendir(k_dir);
     struct dirent *e;
-    bool           found = false;
-    while (d && !found && (e = readdir(d)) != NULL) {
+    char           first[256] = "";
+    while (d && (e = readdir(d)) != NULL) {
         if (strncmp(e->d_name, "usb-Microgarbage_OS_", 20) != 0) continue;
-        found = (size_t)snprintf(port, size, "%s/%s", k_dir, e->d_name) < size;
+        if (!*first || strcmp(e->d_name, first) < 0) snprintf(first, sizeof first, "%s", e->d_name);
     }
     if (d) closedir(d);
-    return found;
+    return *first && (size_t)snprintf(port, size, "%s/%s", k_dir, first) < size;
 }
 
 #endif

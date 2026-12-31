@@ -27,10 +27,11 @@
 
 /* The VMs' memory, in AXI SRAM (.axibss, h745_cm7.ld): DTCM is too small. */
 enum {
-    MAX_VMS       = 4,                     /* a shell on each port, and a program each runs */
+    MAX_VMS       = 2 * VM_PORTS,          /* a shell on each port, and a program each runs */
+    COPIED_VMS    = 1,                     /* the rest run in flash; this one's from /td0 */
     SPAWN_DATA_KB = 16,                    /* each VM's data, heap and stack */
     SHARED_BYTES  = 16 * 1024,             /* what the slabs take for these two: */
-    LOCAL_BYTES   = 204 * 1024,            /* vm_system_local_required(4, 16), rounded up */
+    LOCAL_BYTES   = 212 * 1024,            /* vm_system_local_required_xip(10, 16, 1), rounded up */
 };
 #define AXI __attribute__((section(".axibss"), aligned(8)))
 static uint8_t  g_shared[SHARED_BYTES] AXI;
@@ -41,22 +42,23 @@ static bool     g_ready;
 /* The ports: what the first guest on each is, and the console it was given. */
 static struct { bool busy; uint16_t vm; VmHostTransport *t, *other; } g_port[VM_PORTS];
 
-/* The tasks' stacks, in DTCM: the main loop's, and one for each VM and one
- * more, since a VM that has ended may still be on its way out. */
+#define D2 __attribute__((section(".d2bss"), aligned(8)))
+/* The tasks' stacks: the main loop's, in DTCM, and in D2's SRAM one for each VM
+ * and one more, since a VM that has ended may still be on its way out. */
 enum { MAIN_STACK = 8 * 1024, VM_STACK = 6 * 1024, VM_PRIORITY = PRESCHED_PRIO_LEVELS / 2 };
-static uint64_t g_main_stack[MAIN_STACK / 8], g_vm_stacks[MAX_VMS + 1][VM_STACK / 8];
+static uint64_t g_main_stack[MAIN_STACK / 8];
+static uint64_t g_vm_stacks[MAX_VMS + 1][VM_STACK / 8] D2;
 static int      g_main_task = -1;
 
-/* ---- The disks: trashfs RAM disks, /td0 in D3's SRAM and /host in D2's
- * (.d3bss, .d2bss: h745_cm7.ld) ---- */
+/* ---- The disks: /td0, a trashfs RAM disk in D3's SRAM (.d3bss:
+ * h745_cm7.ld), and /host, the programs in flash ---- */
 
-enum { TD0_BYTES = 64 * 1024, HOST_BYTES = 220 * 1024 };
-#define D2 __attribute__((section(".d2bss"), aligned(8)))
+enum { TD0_BYTES = 64 * 1024, HOST_FILES = 32 };
 static uint8_t       g_td0[TD0_BYTES] __attribute__((section(".d3bss"), aligned(8)));
-static uint8_t       g_host[HOST_BYTES] D2;
 /* A full-screen program on each port: two copies of an 80x30 screen each. */
 static VmTuiSession  g_screens[VM_PORTS] D2;
-static TrashfsVolume g_td0_vol, g_host_vol;
+static TrashfsVolume g_td0_vol;
+static VmRomFile     g_host[HOST_FILES];
 
 static bool put_file(TrashfsVolume *vol, const char *path, const void *data, uint32_t len) {
     TrashfsFile f;
@@ -72,8 +74,8 @@ static const char k_readme[] =
     "Microgarbage OS on the Nucleo-H745ZI-Q.\n"
     "\n"
     "  /td0/    a RAM disk to write on (64 K): gone at reset\n"
-    "  /host/   the programs built into the firmware, copied to a\n"
-    "           second RAM disk (220 K) at boot\n"
+    "  /host/   the programs built into the firmware, read-only: they\n"
+    "           run where they are, in its flash\n"
     "\n"
     "Run one by name: cd /host, then snake.elf (or /host/snake.elf).\n"
     "Benchmarks: coremark.elf, linpack.elf (linpacks.elf: single\n"
@@ -87,17 +89,12 @@ static const char *disks_init(void) {
     trashfs_mkdir(&g_td0_vol, "/tmp", 0);
     put_file(&g_td0_vol, "/readme.txt", k_readme, sizeof k_readme - 1);
 
-    if (trashfs_format(g_host, HOST_BYTES, 0, 0) != TRASHFS_OK ||
-        trashfs_mount(&g_host_vol, g_host, HOST_BYTES) != TRASHFS_OK) return "/host didn't format";
-    for (unsigned i = 0; i < guest_app_count; i++) {
-        char path[32];
-        snprintf(path, sizeof path, "/%s", guest_apps[i].name);
-        if (!put_file(&g_host_vol, path, guest_apps[i].start,
-                      (uint32_t)(guest_apps[i].end - guest_apps[i].start)))
-            return "/host is too small for the programs";
-    }
+    if (guest_app_count > HOST_FILES) return "/host has no room for all the programs";
+    for (unsigned i = 0; i < guest_app_count; i++)
+        g_host[i] = (VmRomFile){ guest_apps[i].name, guest_apps[i].start,
+                                 (uint32_t)(guest_apps[i].end - guest_apps[i].start) };
     if (!vm_host_fs_mount_trashfs("td0", &g_td0_vol) ||
-        !vm_host_fs_mount_trashfs("host", &g_host_vol)) return "the disks didn't mount";
+        !vm_host_fs_mount_rom("host", g_host, guest_app_count)) return "the disks didn't mount";
     return NULL;
 }
 
@@ -159,6 +156,7 @@ const char *vmhost_init(void) {
         .local_storage       = g_local,
         .local_storage_size  = sizeof g_local,
         .max_vms             = MAX_VMS,
+        .copied_vms          = COPIED_VMS,
         .spawn_data_kb       = SPAWN_DATA_KB,
         .tick_source         = host_platform_monotonic_ms,
         .ticks_per_second    = 1000,
@@ -166,7 +164,7 @@ const char *vmhost_init(void) {
     if (!vm_system_init(&g_sys, &cfg)) {
         static char why[96];
         snprintf(why, sizeof why, "vm_system_init failed: the local slab needs %u bytes, has %u",
-                 (unsigned)vm_system_local_required(MAX_VMS, SPAWN_DATA_KB), (unsigned)LOCAL_BYTES);
+                 (unsigned)vm_system_local_required_xip(MAX_VMS, SPAWN_DATA_KB, COPIED_VMS), (unsigned)LOCAL_BYTES);
         return why;
     }
 
@@ -202,7 +200,7 @@ static const char *load(VmPort port, const Guest *g) {
     if (r.code == VM_SYS_ERR_NO_ARENA_SPACE) return "out of VM memory";
     if (r.code != VM_SYS_OK) return "the ELF didn't load";
     g_port[port].t = g_port[port].other ? g_port[port].other
-                   : port == VM_USB ? vm_console_usb() : vm_console_uart();
+                   : port == VM_UART ? vm_console_uart() : vm_console_usb(port);
     g_port[port].vm = (uint16_t)r.assigned_vm_id;
     g_port[port].busy = true;
     vm_host_set_transport_for_vm(g_port[port].vm, g_port[port].t);
@@ -279,6 +277,13 @@ void vmhost_poll(void) {
 }
 
 bool vmhost_busy(VmPort port) { return g_port[port].busy; }
+
+bool vmhost_any_busy(void) {
+    for (VmPort p = 0; p < VM_PORTS; p++)
+        if (g_port[p].busy) return true;
+    return false;
+}
+
 VmSystem *vmhost_system(void) { return g_ready ? &g_sys : NULL; }
 
 /* ---- Memory --------------------------------------------------------- */
@@ -305,9 +310,11 @@ void vmhost_print_memory(void) {
     printf("VM system:\n");
     region("local slab (per VM)", (unsigned)vm_system_local_bytes_used(&g_sys), (unsigned)slab_bytes_used(g_sys.local_slab) + (unsigned)slab_bytes_free(g_sys.local_slab));
     region("shared slab", (unsigned)vm_system_shared_bytes_used(&g_sys), (unsigned)slab_bytes_used(g_sys.shared_slab) + (unsigned)slab_bytes_free(g_sys.shared_slab));
-    printf("  /td0  %4u K free of %4u K;  /host %4u K free of %4u K\n",
+    unsigned programs = 0;
+    for (unsigned i = 0; i < guest_app_count; i++) programs += g_host[i].size;
+    printf("  /td0  %4u K free of %4u K;  /host %4u K of programs, in flash\n",
            (unsigned)(trashfs_free_blocks(&g_td0_vol) * TRASHFS_BLOCK_SIZE / 1024u), TD0_BYTES / 1024u,
-           (unsigned)(trashfs_free_blocks(&g_host_vol) * TRASHFS_BLOCK_SIZE / 1024u), HOST_BYTES / 1024u);
+           programs / 1024u);
     unsigned loaded = 0;
     for (unsigned i = 0; i < VM_SCHED_MAX_VMS; i++) loaded += g_sys.vms[i] != NULL;
     printf("  local slab peak %u K; %u of %u VMs loaded\n",

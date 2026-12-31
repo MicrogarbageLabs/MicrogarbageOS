@@ -1,12 +1,12 @@
 /* ============================================================
  *  vmhost.h — Microgarbage OS's VMs on the M7: the VM system, its
  *  services (console, files, platform, TUI), the disks (/td0, a RAM
- *  disk; /host, the programs built into the firmware, copied to a
- *  second), and the guests (guests.h): the OS shell, and the programs.
+ *  disk; /host, the programs built into the firmware, read and run in
+ *  its flash), and the guests (guests.h): the OS shell, and the programs.
  *
  *  Each VM is a task of the preemptive scheduler (vm/presched.h), and
- *  so is the board's main loop, above them. A guest is started on one of the two
- *  serial ports, its console (vm_console.h), and what it runs is on that
+ *  so is the board's main loop, above them. A guest is started on one of the
+ *  serial ports (CN13's four and the UART), its console (vm_console.h), and what it runs is on that
  *  one too, so there can be a shell on each, with a program each. Their
  *  memory is in AXI SRAM.
  *  Public domain (CC0). No warranty.
@@ -14,6 +14,7 @@
 #ifndef BOARD_VMHOST_H
 #define BOARD_VMHOST_H
 
+#include "usb_cdc.h"
 #include "vm/vm_host_transport.h"
 #include "vm/vm_system.h"
 
@@ -22,7 +23,10 @@
 /* The VM system and its services. NULL, or why it couldn't. */
 const char *vmhost_init(void);
 
-typedef enum { VM_USB, VM_UART, VM_PORTS } VmPort;     /* CN13's, and the UART */
+/* CN13's first port (the one that can be a screen: lcdlink.h), the rest of
+ * them after it, and the UART. */
+typedef unsigned VmPort;
+enum { VM_USB = 0, VM_UART = USB_PORTS, VM_PORTS };
 
 /* Starts a guest built into the firmware on a port, by name: "shell" (the
  * OS shell), or a program ("snake", or "snake.elf"). NULL, or why it
@@ -53,6 +57,7 @@ void vmhost_end(uint16_t vm);
 
 /* Whether a guest is running on the port. */
 bool vmhost_busy(VmPort port);
+bool vmhost_any_busy(void);
 
 /* The VM system, for lcdbench.c; NULL if it isn't running. */
 VmSystem *vmhost_system(void);

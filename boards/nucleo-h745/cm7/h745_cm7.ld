@@ -3,7 +3,7 @@
  * Code and constants in flash bank 1 (where the M7 boots: bank 2 is the
  * M4's). Data, bss and the stack in DTCM, the M7's own zero-wait RAM;
  * in AXI SRAM, the library's bss and the VMs' memory (.axibss), then
- * the heap. In D2's SRAM, the disk of programs and the full-screen
+ * the heap. In D2's SRAM, the VMs' stacks and the full-screen
  * programs' screens (.d2bss: not zeroed, and its clocks are off until
  * vmhost.c turns them on), and in D3's, the other disk (.d3bss: not
  * zeroed). ITCM (64 KB at 0) is

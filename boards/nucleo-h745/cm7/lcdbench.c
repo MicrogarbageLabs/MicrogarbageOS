@@ -299,8 +299,8 @@ int lcdbench_main(void) {
         { "320x240, 16 greys, on a colour panel",       true,  GFX_8BIT, 4 },
     };
     VmSystem *sys = vmhost_system();
-    if (!sys || vmhost_busy(VM_USB) || vmhost_busy(VM_UART) || lcdlink_on()) {
-        printf("A guest is running, or the USB port is a screen: end them first (stop).\n");
+    if (!sys || vmhost_any_busy() || lcdlink_on()) {
+        printf("A guest is running, or a USB port is a screen: end them first (stop).\n");
         return 1;
     }
     for (unsigned i = 0; i < sizeof k / sizeof k[0]; i++) {

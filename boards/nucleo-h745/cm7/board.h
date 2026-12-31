@@ -5,7 +5,7 @@
  *  on PD8 (TX) and PD9 (RX), 115200 8N1: the onboard ST-LINK's virtual
  *  COM port, or a USB-serial adapter on those pins. The board's own
  *  messages always go to RTT (rtt.h), and to the UART and the USB serial
- *  port on CN13 (usb_cdc.h) when board_console_to says: each has a guest
+ *  ports on CN13 (usb_cdc.h) when board_console_to says: each has a guest
  *  of its own on it most of the time.
  *  Public domain (CC0). No warranty.
  * ============================================================ */
@@ -25,7 +25,7 @@ const ClockInfo *board_clock(void);        /* what board_init set the clocks to 
 void board_led(int led, int on);
 void board_led_toggle(int led);
 
-enum { CONSOLE_RTT = 0, CONSOLE_USB = 1, CONSOLE_UART = 2 };
+enum { CONSOLE_RTT = 0, CONSOLE_UART = 1, CONSOLE_USB = 2 };   /* USB port p: CONSOLE_USB << p */
 void board_console_write(const char *data, size_t len);   /* printf's too */
 void board_console_to(unsigned consoles);  /* where that goes, besides RTT: CONSOLE_... */
 

@@ -116,7 +116,16 @@ uint8_t *slurp_file(const char *path, PathBackend backend,
         *out_size = (size_t)sz;
         return buf;
     }
-    /* HOST, TRASHFS and HXFAT are the backends. */
+    if (backend == PATH_BACKEND_ROM) {      /* one that can't run in place */
+        const VmRomFile *f = rom_find(mnt, path);
+        if (!f) { *out_err = VM_ENOENT; return NULL; }
+        uint8_t *buf = malloc(f->size ? f->size : 1);
+        if (!buf) { *out_err = VM_ENOMEM; return NULL; }
+        memcpy(buf, f->data, f->size);
+        *out_size = f->size;
+        return buf;
+    }
+    /* There are no other backends. */
     *out_err = VM_EIO;
     return NULL;
 }
@@ -166,10 +175,18 @@ void vm_host_fs_handle_spawn_and_wait(VmCpu *cpu, void *system) {
         return;
     }
 
-    /* Slurp the whole ELF into RAM. */
+    /* Slurp the whole ELF into RAM, unless it's in memory for good
+     * already: then it runs where it is. */
     size_t elf_size = 0;
     int32_t err = 0;
-    uint8_t *elf = slurp_file(buf, backend, mnt, &elf_size, &err);
+    const VmRomFile *rom = backend == PATH_BACKEND_ROM ? rom_find(mnt, buf) : NULL;
+    const bool in_place = rom && ((uintptr_t)rom->data & 3u) == 0;
+    uint8_t *copy = in_place ? NULL : slurp_file(buf, backend, mnt, &elf_size, &err);
+    const uint8_t *elf = copy;
+    if (in_place) {
+        elf = rom->data;
+        elf_size = rom->size;
+    }
     fs_unlock();
     if (!elf) {
         LOAD_UNLOCK();
@@ -194,9 +211,9 @@ void vm_host_fs_handle_spawn_and_wait(VmCpu *cpu, void *system) {
      * of this handler. */
     VmLoadVmResult lr = vm_system_load_vm_stopped(sys, elf, elf_size,
                                                   spawn_data_bytes,
-                                                  VM_BACKING_COPY_RAM,
-                                                  VM_BACKING_COPY_RAM);
-    free(elf);
+                                                  in_place ? VM_BACKING_XIP : VM_BACKING_COPY_RAM,
+                                                  in_place ? VM_BACKING_XIP : VM_BACKING_COPY_RAM);
+    free(copy);
     LOAD_UNLOCK();
 
     if (lr.code != VM_SYS_OK) {

@@ -914,8 +914,11 @@ static bool install_system_handlers(VmEcallRouter *r) {
  * Spare blocks: a guest's text and rodata can land in the same bin, so
  * the bins up to 2 KB, where small guests' segments and most rodata
  * land, get a spare (one, or one per 16 VMs from 32 VMs up). The large
- * bins get none: that was a whole extra VM's worth of space. */
-static void local_slab_config(SlabConfig *cfg, uint16_t max_vms,
+ * bins get none: that was a whole extra VM's worth of space.
+ *
+ * copied_vms: how many of the VMs have text and rodata here at all. The
+ * others' run in place. */
+static void local_slab_config(SlabConfig *cfg, uint16_t max_vms, uint16_t copied_vms,
                               uint32_t spawn_data_kb, size_t mbox_bytes) {
     memset(cfg, 0, sizeof(*cfg));
     uint16_t spare = (uint16_t)((max_vms < 32) ? 1 : (max_vms / 16));
@@ -933,7 +936,7 @@ static void local_slab_config(SlabConfig *cfg, uint16_t max_vms,
     /* Text and rodata: a block per VM in every bin up to the data
      * region's, and the spares in the small ones. */
     for (int b = 0; b <= bin_data; b++) {
-        cfg->bucket_counts[b] += max_vms;
+        cfg->bucket_counts[b] += copied_vms;
         if (b <= bin_small) cfg->bucket_counts[b] += spare;
     }
 }
@@ -975,6 +978,7 @@ bool vm_system_init(VmSystem *sys, const VmSystemConfig *cfg) {
     /* Per-VM sizing defaults. */
     if (sys->config.max_vms == 0) sys->config.max_vms = 8;
     if (sys->config.spawn_data_kb == 0) sys->config.spawn_data_kb = 16;
+    if (sys->config.copied_vms == 0) sys->config.copied_vms = sys->config.max_vms;
 
     /* Wire public pointers to the internal instances. */
     sys->ecall_router = &sys->_ecall_router;
@@ -1005,7 +1009,7 @@ bool vm_system_init(VmSystem *sys, const VmSystemConfig *cfg) {
     /* 2. Initialize the local slab: the per-VM blocks
      *    (local_slab_config says what and why). */
     SlabConfig local_cfg;
-    local_slab_config(&local_cfg, sys->config.max_vms,
+    local_slab_config(&local_cfg, sys->config.max_vms, sys->config.copied_vms,
                       sys->config.spawn_data_kb,
                       vm_mailbox_required_storage_bytes(
                           sys->config.default_mailbox_slot_size,
@@ -1396,12 +1400,17 @@ bool vm_system_unload_vm(VmSystem *sys, uint16_t vm_id) {
  * ============================================================ */
 
 size_t vm_system_local_required(uint16_t max_vms, uint32_t spawn_data_kb) {
+    return vm_system_local_required_xip(max_vms, spawn_data_kb, 0);
+}
+
+size_t vm_system_local_required_xip(uint16_t max_vms, uint32_t spawn_data_kb, uint16_t copied_vms) {
     if (max_vms == 0) max_vms = 8;
     if (spawn_data_kb == 0) spawn_data_kb = 16;
+    if (copied_vms == 0) copied_vms = max_vms;
 
     /* As vm_system_init lays it out, with the default mailbox. */
     SlabConfig cfg;
-    local_slab_config(&cfg, max_vms, spawn_data_kb,
+    local_slab_config(&cfg, max_vms, copied_vms, spawn_data_kb,
                       vm_mailbox_required_storage_bytes(
                           DEFAULT_MAILBOX_SLOT_SIZE, DEFAULT_MAILBOX_DEPTH));
     return slab_required_bytes(&cfg);

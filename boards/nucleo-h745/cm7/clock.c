@@ -83,7 +83,7 @@ ClockInfo clock_init(void) {
     c.apb_hz = H745_HSI_HZ / 4;
 
     /* 5. The PLLs' input. The Nucleo feeds PH0 the onboard ST-LINK's
-     * 8 MHz clock output (UM2408 7.9.1), from its crystal: that, when the
+     * 8 MHz clock output (UM2408 7.9.1): that, when the
      * ST-LINK is powered, or else the HSI. The HSE also gives USB an exact
      * 48 MHz from PLL3; on the HSI, USB has the HSI48. */
     RCC_CR = (RCC_CR & ~RCC_CR_HSEON) | RCC_CR_HSEBYP;

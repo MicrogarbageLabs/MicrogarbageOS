@@ -1,7 +1,7 @@
 /* ============================================================
  *  guests.c — the guest ELFs built into the firmware, for vmhost.c:
- *  examples/05_shell's shell, which runs in place (XIP, so 4-aligned),
- *  and the programs it finds in /host.
+ *  examples/05_shell's shell, and the programs it finds in
+ *  /host. They all run in place (XIP), so they're 4-aligned.
  *
  *  Build them first, in release: (cd ../../examples/05_shell &&
  *  hxide build release -t shell) and (cd host_files_src && hxide build

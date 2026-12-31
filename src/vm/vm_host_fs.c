@@ -95,6 +95,8 @@ typedef enum {
     SLOT_TRASH_DIR,   /* trashfs directory (u.tdir) */
     SLOT_FAT_FILE,    /* hxFAT file (u.ffile) */
     SLOT_FAT_DIR,     /* hxFAT directory (u.fdir) */
+    SLOT_ROM_FILE,    /* ROM file (u.rom) */
+    SLOT_ROM_DIR,     /* a ROM mount's one directory (u.rom_dir) */
 } SlotKind;
 
 typedef struct {
@@ -117,6 +119,14 @@ typedef struct {
         TrashfsDir  tdir;      /* SLOT_TRASH_DIR  */
         HxFatFile   ffile;     /* SLOT_FAT_FILE   */
         HxFatDir    fdir;      /* SLOT_FAT_DIR    */
+        struct {
+            const VmRomFile *file;
+            uint32_t         pos;
+        } rom;                 /* SLOT_ROM_FILE   */
+        struct {
+            const VmRomFile *files;
+            unsigned         count, cursor;
+        } rom_dir;             /* SLOT_ROM_DIR    */
     } u;
 } FdSlot;
 
@@ -325,12 +335,13 @@ int resolve_guest_path(VmCpu *cpu, uint32_t guest_addr,
     }
 
     /* HXFAT: the mount-relative path, as for trashfs; hxFAT resolves
-     * "." and ".." itself and can't climb above its root. */
-    if (m->kind == MOUNT_KIND_HXFAT) {
+     * "." and ".." itself and can't climb above its root. ROM too: it has
+     * no directories to climb. */
+    if (m->kind == MOUNT_KIND_HXFAT || m->kind == MOUNT_KIND_ROM) {
         size_t rel_len = strlen(rel);
         if (rel_len + 1 > cap) return -VM_ENAMETOOLONG;
         memcpy(out, rel, rel_len + 1);
-        *out_backend  = PATH_BACKEND_HXFAT;
+        *out_backend  = m->kind == MOUNT_KIND_ROM ? PATH_BACKEND_ROM : PATH_BACKEND_HXFAT;
         *out_writable = m->writable;
         if (out_mount) *out_mount = m;
         return 0;
@@ -349,6 +360,26 @@ int resolve_guest_path(VmCpu *cpu, uint32_t guest_addr,
         if (out_mount) *out_mount = m;
         return 0;
     }
+}
+
+/* A ROM mount is one directory: past the slashes, and any "." and "..",
+ * which stay in it, comes a file's name or nothing. */
+static const char *rom_name(const char *path) {
+    for (;;) {
+        while (*path == '/') path++;
+        size_t dots = path[0] != '.' ? 0 : path[1] != '.' ? 1 : 2;
+        if (!dots || (path[dots] != '/' && path[dots] != '\0')) return path;
+        path += dots;
+    }
+}
+
+static bool rom_is_root(const char *path) { return *rom_name(path) == '\0'; }
+
+const VmRomFile *rom_find(const Mount *mnt, const char *path) {
+    path = rom_name(path);
+    for (unsigned i = 0; mnt && i < mnt->rom_count; i++)
+        if (strcmp(mnt->rom[i].name, path) == 0) return &mnt->rom[i];
+    return NULL;
 }
 
 /* ============================================================
@@ -386,6 +417,14 @@ static int32_t fs_read_fd(int fd, void *buf, uint32_t n) {
         return (int32_t)got;
     }
     if (s->kind == SLOT_FAT_FILE) return hxfat_read(&s->u.ffile, buf, n);
+    if (s->kind == SLOT_ROM_FILE) {
+        const uint32_t size = s->u.rom.file->size, pos = s->u.rom.pos;
+        if (pos >= size) return 0;
+        if (n > size - pos) n = size - pos;
+        memcpy(buf, (const uint8_t *)s->u.rom.file->data + pos, n);
+        s->u.rom.pos = pos + n;
+        return (int32_t)n;
+    }
     return -VM_EBADF;
 }
 
@@ -409,6 +448,7 @@ static int32_t fs_write_fd(int fd, const void *buf, uint32_t n) {
         return (int32_t)wrote;
     }
     if (s->kind == SLOT_FAT_FILE) return hxfat_write(&s->u.ffile, buf, n);
+    if (s->kind == SLOT_ROM_FILE) return -VM_EROFS;
     return -VM_EBADF;
 }
 
@@ -433,7 +473,7 @@ static int32_t fs_close_fd(int fd) {
         if (rc < 0) result = rc;
     } else if (s->kind == SLOT_FAT_DIR) {
         /* nothing held */
-    } else if (s->kind == SLOT_ROOT) {
+    } else if (s->kind == SLOT_ROOT || s->kind == SLOT_ROM_FILE || s->kind == SLOT_ROM_DIR) {
         /* No underlying resource; nothing to free beyond the slot. */
     }
     free_slot(s);
@@ -696,7 +736,34 @@ static void handle_openat(VmCpu *cpu, void *system) {
         return;
     }
 
-    /* HOST, TRASHFS and HXFAT all returned above. */
+    /* ---- ROM path ---- */
+    if (backend == PATH_BACKEND_ROM) {
+        const bool       root = rom_is_root(buf);
+        const VmRomFile *file = root ? NULL : rom_find(mnt, buf);
+        const bool wants_write = (flags & VM_O_ACCMODE) != VM_O_RDONLY ||
+                                 (flags & (VM_O_CREAT | VM_O_TRUNC | VM_O_APPEND));
+        int e = 0;
+        if (wants_write)                            e = root ? -VM_EISDIR : -VM_EROFS;
+        else if (!root && !file)                    e = -VM_ENOENT;
+        else if (root && !(flags & VM_O_DIRECTORY)) e = -VM_EISDIR;
+        else if (file && (flags & VM_O_DIRECTORY))  e = -VM_ENOTDIR;
+        const int fd = e ? e : alloc_fd(root ? SLOT_ROM_DIR : SLOT_ROM_FILE);
+        if (!e && fd >= 0) {
+            FdSlot *s = &g_fds[fd - FD_BASE];
+            if (root) {
+                s->u.rom_dir.files  = mnt->rom;
+                s->u.rom_dir.count  = mnt->rom_count;
+                s->u.rom_dir.cursor = 0;
+            } else {
+                s->u.rom.file = file;
+                s->u.rom.pos  = 0;
+            }
+        }
+        cpu->regs[VM_REG_A0] = (uint32_t)(e ? e : fd < 0 ? -VM_EMFILE : fd);
+        return;
+    }
+
+    /* Every backend returned above. */
     cpu->regs[VM_REG_A0] = (uint32_t)-VM_EIO;
 }
 
@@ -796,6 +863,20 @@ static void handle_lseek(VmCpu *cpu, void *system) {
         return;
     }
 
+    if (s->kind == SLOT_ROM_FILE) {
+        const int64_t from = whence == VM_SEEK_SET ? 0
+                           : whence == VM_SEEK_CUR ? (int64_t)s->u.rom.pos
+                                                   : (int64_t)s->u.rom.file->size;
+        const int64_t pos  = from + off;
+        if (whence > VM_SEEK_END || pos < 0 || pos > 0x7FFFFFFF) {
+            cpu->regs[VM_REG_A0] = (uint32_t)-VM_EINVAL;
+            return;
+        }
+        s->u.rom.pos = (uint32_t)pos;
+        cpu->regs[VM_REG_A0] = (uint32_t)pos;
+        return;
+    }
+
     /* Directories aren't seekable here. */
     cpu->regs[VM_REG_A0] = (uint32_t)-VM_EBADF;
 }
@@ -828,7 +909,7 @@ static void handle_mkdirat(VmCpu *cpu, void *system) {
         return;
     }
 
-    if (backend == PATH_BACKEND_HOST) {
+    if (backend == PATH_BACKEND_HOST || backend == PATH_BACKEND_ROM) {
         /* The /host passthrough is a read-only view. */
         cpu->regs[VM_REG_A0] = (uint32_t)-VM_EROFS;
         return;
@@ -891,7 +972,7 @@ static void handle_unlinkat(VmCpu *cpu, void *system) {
         return;
     }
 
-    if (backend == PATH_BACKEND_HOST) {
+    if (backend == PATH_BACKEND_HOST || backend == PATH_BACKEND_ROM) {
         /* Host passthrough unlink isn't supported (read-only view). */
         cpu->regs[VM_REG_A0] = (uint32_t)-VM_EROFS;
         return;
@@ -1167,6 +1248,22 @@ static void handle_readdir(VmCpu *cpu, void *system) {
         return;
     }
 
+    if (s->kind == SLOT_ROM_DIR) {
+        if (s->u.rom_dir.cursor >= s->u.rom_dir.count) {
+            cpu->regs[VM_REG_A0] = 1;   /* end */
+            return;
+        }
+        const VmRomFile *f = &s->u.rom_dir.files[s->u.rom_dir.cursor++];
+        memset(out, 0, sizeof(VmDirent));
+        out->type = VM_DT_REG;
+        out->size = f->size;
+        size_t n = strlen(f->name);
+        if (n > sizeof(out->name) - 1) n = sizeof(out->name) - 1;
+        memcpy(out->name, f->name, n);
+        cpu->regs[VM_REG_A0] = 0;
+        return;
+    }
+
     /* Not a directory fd. */
     cpu->regs[VM_REG_A0] = (uint32_t)-VM_EBADF;
 }
@@ -1257,6 +1354,23 @@ bool vm_host_fs_mount_hxfat(const char *name, struct HxFat *fs) {
     memcpy(m->name, name, strlen(name) + 1);
     m->hxfat    = fs;
     m->writable = !fs->rdonly;
+    g_mount_count++;
+    return true;
+}
+
+bool vm_host_fs_mount_rom(const char *name, const VmRomFile *files, unsigned count) {
+    if (!valid_mount_name(name)) return false;
+    if (find_mount(name)) return false;
+    if (!files || !count) return false;
+
+    Mount *m = find_free_mount_slot();
+    if (!m) return false;
+
+    memset(m, 0, sizeof(*m));
+    m->kind      = MOUNT_KIND_ROM;
+    memcpy(m->name, name, strlen(name) + 1);
+    m->rom       = files;
+    m->rom_count = count;
     g_mount_count++;
     return true;
 }

@@ -31,6 +31,7 @@ typedef enum {
     MOUNT_KIND_HOST    = 1,
     MOUNT_KIND_TRASHFS = 3,
     MOUNT_KIND_HXFAT   = 4,
+    MOUNT_KIND_ROM     = 5,
 } MountKind;
 
 #define MOUNT_NAME_MAX 15    /* names fit in [A-Za-z0-9_-]{1,15} */
@@ -49,6 +50,10 @@ typedef struct {
 
     /* HXFAT fields: a mounted FAT/exFAT volume (SD card, image) */
     HxFat *hxfat;
+
+    /* ROM fields: a table of files in memory that never changes */
+    const VmRomFile *rom;
+    unsigned         rom_count;
 } Mount;
 
 /* Which backend a path was routed to. */
@@ -56,6 +61,7 @@ typedef enum {
     PATH_BACKEND_HOST    = 1,
     PATH_BACKEND_TRASHFS = 2,
     PATH_BACKEND_HXFAT   = 3,
+    PATH_BACKEND_ROM     = 4,
 } PathBackend;
 
 /* FS-wide lock helpers. Coarse mutex under the preemptive scheduler,
@@ -86,6 +92,9 @@ int resolve_guest_path(VmCpu *cpu, uint32_t guest_addr,
                        PathBackend *out_backend,
                        bool *out_writable,
                        const Mount **out_mount);
+
+/* The file a mount-relative path names on a ROM mount, or NULL. */
+const VmRomFile *rom_find(const Mount *mnt, const char *path);
 
 /* Slurp an entire file into a freshly malloc'd buffer. Caller frees.
  * Lives in vm_host_fs_spawn.c (its only user). Inputs:
