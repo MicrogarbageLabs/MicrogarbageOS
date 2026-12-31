@@ -1,5 +1,5 @@
 /* ============================================================
- *  lcdlink.h — the first USB serial port (of CN13's) as a screen and a
+ *  lcdlink.h — the first USB serial port (PORT_SCREEN) as a screen and a
  *  keyboard. There is memory for one screen, so the others stay terminals.
  *
  *  A terminal that opens the port gets the shell. The PC's viewer
@@ -16,6 +16,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+/* From now on it looks through what comes on the port. */
+void lcdlink_init(void);
+
 /* The port is a screen now. */
 bool lcdlink_on(void);
 
@@ -24,14 +27,11 @@ bool lcdlink_on(void);
 bool lcdlink_poll(void);
 
 /* The port was closed, or opened: back to a terminal's, with nothing typed.
- * opens: usb_cdc_opens as it was then. What comes after another opening
+ * opens: port_opens as it was then. What comes after another opening
  * waits until this is told of that one too. */
 void lcdlink_reset(uint32_t opens);
 
 /* The program ended: the viewer is told. */
 void lcdlink_ended(void);
-
-/* A byte typed on a terminal, or -1. */
-int lcdlink_getc(void);
 
 #endif /* BOARD_LCDLINK_H */

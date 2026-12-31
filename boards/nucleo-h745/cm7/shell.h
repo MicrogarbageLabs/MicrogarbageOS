@@ -10,14 +10,12 @@
 #ifndef BOARD_SHELL_H
 #define BOARD_SHELL_H
 
-#include "vmhost.h"
+#include "ports.h"
 
-typedef unsigned ShellConsole;             /* a VmPort, or RTT */
-enum { SHELL_RTT = VM_PORTS, SHELL_CONSOLES };
-
-void shell_prompt(ShellConsole to);
+/* On a port, or on PORT_RTT. */
+void shell_prompt(PortId to);
 /* One typed byte, and the console it came from: echoes it, and runs the
  * line at Enter. That console gets the output, and RTT gets it all. */
-void shell_input(ShellConsole from, char c);
+void shell_input(PortId from, char c);
 
 #endif /* BOARD_SHELL_H */

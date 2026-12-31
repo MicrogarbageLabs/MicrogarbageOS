@@ -9,6 +9,7 @@
 #include "board.h"
 #include "h745.h"
 #include "lcdlink.h"
+#include "ports.h"
 #include "rtt.h"
 #include "shell.h"
 #include "usb_cdc.h"
@@ -35,11 +36,9 @@ static void banner(void) {
     printf("The board's own commands: help, once the OS shell exits (or on RTT).\n");
 }
 
-static unsigned console(VmPort port) { return port == VM_UART ? CONSOLE_UART : (unsigned)CONSOLE_USB << port; }
-
 /* The banner and the OS shell. */
-static void welcome(VmPort port) {
-    board_console_to(console(port));
+static void welcome(PortId port) {
+    board_console_to(port);
     banner();
     if (vmhost_busy(port)) {
         printf("A guest is still running here: press Enter.\n");
@@ -50,55 +49,47 @@ static void welcome(VmPort port) {
             shell_prompt(port);
         }
     }
-    board_console_to(CONSOLE_RTT);
+    board_console_to(PORT_RTT);
 }
 
-static void ended(VmPort port) {
-    if (port == VM_USB && lcdlink_on()) {
+static void ended(PortId port) {
+    if (port == PORT_SCREEN && lcdlink_on()) {
         lcdlink_ended();
         return;
     }
-    board_console_to(console(port));
+    board_console_to(port);
     printf("\nBack on the board's command line: vm shell for the OS shell.\n");
     shell_prompt(port);
 }
 
 static void main_loop(void *arg) {
     (void)arg;
-    board_console_to(CONSOLE_RTT);
-    welcome(VM_UART);                      /* nothing says when a terminal opens it */
-    shell_prompt(SHELL_RTT);
+    board_console_to(PORT_RTT);
+    shell_prompt(PORT_RTT);
+    lcdlink_init();
 
-    uint32_t opens[USB_PORTS] = { 0 };
-    bool     was_open[USB_PORTS] = { false }, was_busy[VM_PORTS] = { false };
+    bool     was_busy[PORT_COUNT] = { false };
     uint32_t next_beat = 0;
     for (;;) {
-        /* A terminal that just opened a USB port missed the banner, and
-         * gets the OS shell: until then the port has none, nor its memory.
-         * One that comes back to a shell still running gets its prompt at
-         * Enter. */
-        for (unsigned p = 0; p < USB_PORTS; p++) {
-            uint32_t count = usb_cdc_opens(p);
-            bool open = usb_cdc_open(p), again = count != opens[p];
-            opens[p] = count;
-            if (p == VM_USB && (open != was_open[p] || again)) lcdlink_reset(count);
-            if (open && (!was_open[p] || again)) welcome(p);
-            was_open[p] = open;
+        /* A terminal that just opened a port missed the banner, and gets
+         * the OS shell: until then the port has none, nor its memory. One
+         * that comes back to a shell still running gets its prompt at Enter. */
+        for (PortId p = 0; p < PORT_COUNT; p++) {
+            uint32_t  opens;
+            PortEvent event = port_event(p, &opens);
+            if (event != PORT_SAME && p == PORT_SCREEN) lcdlink_reset(opens);
+            if (event == PORT_OPENED) welcome(p);
         }
 
         lcdlink_poll();
-        int  c;
+        int c;
         /* While a guest runs on a port, what's typed there is its input. */
-        if (!vmhost_busy(VM_USB) && !lcdlink_on())
-            while ((c = lcdlink_getc()) >= 0) shell_input(VM_USB, (char)c);
-        for (unsigned p = VM_USB + 1; p < USB_PORTS; p++)
-            while (!vmhost_busy(p) && (c = usb_cdc_getc(p)) >= 0) shell_input(p, (char)c);
-        while ((c = rtt_getc()) >= 0) shell_input(SHELL_RTT, (char)c);
-        if (!vmhost_busy(VM_UART))
-            while ((c = board_uart_getc()) >= 0) shell_input(VM_UART, (char)c);
+        for (PortId p = 0; p < PORT_COUNT; p++)
+            while (!vmhost_busy(p) && (c = port_getc(p)) >= 0) shell_input(p, (char)c);
+        while ((c = rtt_getc()) >= 0) shell_input(PORT_RTT, (char)c);
 
         vmhost_poll();
-        for (VmPort p = 0; p < VM_PORTS; p++) {    /* whoever ended it */
+        for (PortId p = 0; p < PORT_COUNT; p++) {    /* whoever ended it */
             bool busy = vmhost_busy(p);
             if (was_busy[p] && !busy) ended(p);
             was_busy[p] = busy;

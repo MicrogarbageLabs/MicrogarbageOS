@@ -380,6 +380,13 @@ cache is in DTCM anyway (`.dtcmbss`), out of the data cache's way.
 - **The platform layer:** SysTick counts milliseconds, at the core's clock, for
   `host_platform_monotonic_ms`, and `host_platform_sleep_ms` lets the other
   tasks run (`cm7/board.c`).
+- **The ports:** `cm7/ports.h` puts one interface over the USB ports and the
+  UART: whether a terminal is there, how often one has come, bytes in, bytes
+  out and how many fit. The main loop, the guests' consoles, the shells and
+  the viewer's link know a port by its number only. Another kind of
+  connection takes a `PortDriver` and a line in `cm7/ports.c` for each port,
+  and memory for the two more VMs and the screen each one brings
+  (`cm7/vmhost.c`).
 - **USB:** a device with four CDC ACM serial ports (`cm7/usb_cdc.c`), full
   speed, on the USB2 OTG_FS core and its internal PHY, which CN13 is wired to.
   Four is the most it can have: each takes two of the core's eight IN

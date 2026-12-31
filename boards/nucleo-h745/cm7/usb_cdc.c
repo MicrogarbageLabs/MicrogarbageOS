@@ -475,9 +475,9 @@ static bool wait_ms(volatile uint32_t *reg, uint32_t mask, uint32_t want, uint32
 }
 
 const char *usb_cdc_init(void) {
-    /* 1. The transceiver's 3.3 V, and the 48 MHz clock: the HSI48, which
-     * the CRS trims to the host's start-of-frame packets once they come
-     * (from USB2, this core: not the CRS's default, USB1). */
+    /* 1. The transceiver's 3.3 V, and the 48 MHz clock: PLL3's (clock.c),
+     * or the HSI48, which the CRS trims to the host's start-of-frame packets
+     * once they come (from USB2, this core: not the CRS's default, USB1). */
     PWR_CR3 |= PWR_CR3_USB33DEN;
     if (!wait_ms(&PWR_CR3, PWR_CR3_USB33RDY, PWR_CR3_USB33RDY, 10))
         return "no 3.3 V for the USB transceiver (USB33RDY)";
@@ -563,15 +563,16 @@ bool usb_cdc_open(unsigned port) {
     return g_configured && g_ports[port].dtr;
 }
 
-void usb_cdc_write(unsigned port, const char *data, size_t len) {
-    if (!usb_cdc_open(port)) return;
+size_t usb_cdc_write(unsigned port, const char *data, size_t len) {
+    if (!usb_cdc_open(port)) return 0;
     Port *p = &g_ports[port];
     pre_mutex_lock(&p->write_mutex);
     uint32_t head = p->tx_head;
-    while (len--) {
+    size_t   n = 0;
+    for (; n < len; n++) {
         uint32_t next = (head + 1u) % TX_SIZE;
-        if (next == p->tx_tail) break;     /* full: drop the rest */
-        g_tx[port][head] = (uint8_t)*data++;
+        if (next == p->tx_tail) break;     /* full */
+        g_tx[port][head] = (uint8_t)data[n];
         head = next;
     }
     __asm__ volatile("" ::: "memory");
@@ -580,6 +581,7 @@ void usb_cdc_write(unsigned port, const char *data, size_t len) {
     tx_kick(port);
     irq_restore(primask);
     pre_mutex_unlock(&p->write_mutex);
+    return n;
 }
 
 size_t usb_cdc_tx_room(unsigned port) {

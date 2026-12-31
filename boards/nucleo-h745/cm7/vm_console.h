@@ -1,7 +1,6 @@
 /* ============================================================
  *  vm_console.h — the guests' consoles: a VmHostTransport
- *  (vm/vm_host_transport.h) for each serial port, the USB ones (CN13,
- *  usb_cdc.h) and the UART (board.h).
+ *  (vm/vm_host_transport.h) for each serial port (ports.h).
  *
  *  Output turns a lone \n into \r\n, as a terminal wants. They say how much
  *  room they have, so a guest whose port is full sleeps while the others
@@ -14,9 +13,9 @@
 #ifndef BOARD_VM_CONSOLE_H
 #define BOARD_VM_CONSOLE_H
 
+#include "ports.h"
 #include "vm/vm_host_transport.h"
 
-VmHostTransport *vm_console_usb(unsigned port);    /* 0 to USB_PORTS - 1 */
-VmHostTransport *vm_console_uart(void);
+VmHostTransport *vm_console(PortId port);
 
 #endif /* BOARD_VM_CONSOLE_H */

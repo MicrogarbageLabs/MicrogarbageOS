@@ -8,7 +8,6 @@
 #include "clock.h"
 #include "h745.h"
 #include "rtt.h"
-#include "usb_cdc.h"
 #include "vm/host_platform.h"
 #include "vm/presched.h"
 
@@ -103,18 +102,31 @@ size_t board_uart_room(void) {
 
 static PreMutex g_uart_mutex = PRE_MUTEX_INIT;
 
-void board_uart_write(const char *data, size_t len) {
+/* The interrupt changes this register too. */
+static void uart_send(bool on) {
+    uint32_t primask;
+    __asm__ volatile("mrs %0, primask\n cpsid i" : "=r"(primask) :: "memory");
+    if (on) USART3_CR1 |= USART_CR1_TXEIE;
+    else    g_tx_tail = g_tx_head;         /* it turns itself off */
+    __asm__ volatile("msr primask, %0" :: "r"(primask) : "memory");
+}
+
+size_t board_uart_write(const char *data, size_t len) {
+    size_t n = 0;
     pre_mutex_lock(&g_uart_mutex);
-    for (size_t i = 0; i < len; i++) {
-        while (!board_uart_room()) board_pause();
+    for (; n < len && board_uart_room(); n++) {
         uint32_t head = g_tx_head;
-        g_tx[head] = (uint8_t)data[i];
+        g_tx[head] = (uint8_t)data[n];
         g_tx_head = (head + 1u) % sizeof g_tx;
-        /* The interrupt clears this bit too. */
-        __asm__ volatile("cpsid i" ::: "memory");
-        USART3_CR1 |= USART_CR1_TXEIE;
-        __asm__ volatile("cpsie i" ::: "memory");
     }
+    if (n) uart_send(true);
+    pre_mutex_unlock(&g_uart_mutex);
+    return n;
+}
+
+void board_uart_drop(void) {
+    pre_mutex_lock(&g_uart_mutex);
+    uart_send(false);
     pre_mutex_unlock(&g_uart_mutex);
 }
 
@@ -126,29 +138,22 @@ int board_uart_getc(void) {
     return c;
 }
 
-static unsigned g_to = CONSOLE_UART;
-void board_console_to(unsigned consoles) { g_to = consoles; }
+static PortId g_to = PORT_UART;
+void board_console_to(PortId port) { g_to = port; }
 
-/* The USB ports and the UART get \r\n for each \n, as terminals want; RTT gets
- * the bytes as they are. */
-static void uart_write(unsigned port, const char *data, size_t len) { (void)port; board_uart_write(data, len); }
-
-static void with_returns(void (*write)(unsigned, const char *, size_t), unsigned port, const char *data, size_t len) {
+/* A port gets \r\n for each \n, as terminals want; RTT gets the bytes as they
+ * are. */
+void board_console_write(const char *data, size_t len) {
+    rtt_write(data, len);
+    if (g_to == PORT_RTT) return;
     size_t start = 0;
     for (size_t i = 0; i < len; i++) {
         if (data[i] != '\n') continue;
-        write(port, data + start, i - start);
-        write(port, "\r\n", 2);
+        port_send(g_to, data + start, i - start);
+        port_send(g_to, "\r\n", 2);
         start = i + 1;
     }
-    write(port, data + start, len - start);
-}
-
-void board_console_write(const char *data, size_t len) {
-    rtt_write(data, len);
-    for (unsigned p = 0; p < USB_PORTS; p++)
-        if (g_to & CONSOLE_USB << p) with_returns(usb_cdc_write, p, data, len);
-    if (g_to & CONSOLE_UART) with_returns(uart_write, 0, data, len);
+    port_send(g_to, data + start, len - start);
 }
 
 void board_init(void) {

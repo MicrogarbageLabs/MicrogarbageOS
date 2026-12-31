@@ -6,8 +6,9 @@
  *  takes no processor time: the core turns the host's polls away itself.
  *
  *  Full speed, on the H745's USB2 OTG_FS core and its internal PHY,
- *  clocked by the HSI48, which the CRS keeps trimmed to the host's
- *  start-of-frame packets. The USB ID is pid.codes's test ID
+ *  clocked by PLL3 from the ST-LINK's 8 MHz; or without that, by the HSI48,
+ *  which the CRS keeps trimmed to the host's start-of-frame packets. The
+ *  rest of the board sees these as ports (ports.h). The USB ID is pid.codes's test ID
  *  (1209:0001), which is only for testing on your own desk.
  *  Public domain (CC0). No warranty.
  * ============================================================ */
@@ -28,11 +29,11 @@ const char *usb_cdc_init(void);
  * and set DTR, which terminals (PuTTY included) do when they open it. */
 bool usb_cdc_open(unsigned port);
 
-/* Queues bytes for the host, and never waits: what doesn't fit, or
- * what's written while no terminal has the port open, is dropped. */
-void usb_cdc_write(unsigned port, const char *data, size_t len);
+/* Queues what there's room for, and says how much that was; it never waits.
+ * None of it while no terminal has the port open. */
+size_t usb_cdc_write(unsigned port, const char *data, size_t len);
 
-/* How many bytes usb_cdc_write can take right now without dropping any. */
+/* How many bytes usb_cdc_write can take right now. */
 size_t usb_cdc_tx_room(unsigned port);
 
 /* Forgets what's queued and not yet on its way. */

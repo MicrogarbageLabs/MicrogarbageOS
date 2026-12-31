@@ -27,7 +27,7 @@
 
 /* The VMs' memory, in AXI SRAM (.axibss, h745_cm7.ld): DTCM is too small. */
 enum {
-    MAX_VMS       = 2 * VM_PORTS,          /* a shell on each port, and a program each runs */
+    MAX_VMS       = 2 * PORT_COUNT,          /* a shell on each port, and a program each runs */
     COPIED_VMS    = 1,                     /* the rest run in flash; this one's from /td0 */
     SPAWN_DATA_KB = 16,                    /* each VM's data, heap and stack */
     SHARED_BYTES  = 16 * 1024,             /* what the slabs take for these two: */
@@ -40,7 +40,7 @@ static VmSystem g_sys AXI;
 static bool     g_ready;
 
 /* The ports: what the first guest on each is, and the console it was given. */
-static struct { bool busy; uint16_t vm; VmHostTransport *t, *other; } g_port[VM_PORTS];
+static struct { bool busy; uint16_t vm; VmHostTransport *t, *other; } g_port[PORT_COUNT];
 
 #define D2 __attribute__((section(".d2bss"), aligned(8)))
 /* The tasks' stacks: the main loop's, in DTCM, and in D2's SRAM one for each VM
@@ -56,7 +56,7 @@ static int      g_main_task = -1;
 enum { TD0_BYTES = 64 * 1024, HOST_FILES = 32 };
 static uint8_t       g_td0[TD0_BYTES] __attribute__((section(".d3bss"), aligned(8)));
 /* A full-screen program on each port: two copies of an 80x30 screen each. */
-static VmTuiSession  g_screens[VM_PORTS] D2;
+static VmTuiSession  g_screens[PORT_COUNT] D2;
 static TrashfsVolume g_td0_vol;
 static VmRomFile     g_host[HOST_FILES];
 
@@ -183,7 +183,7 @@ const char *vmhost_init(void) {
     pcfg.realtime_source = host_platform_realtime;
     pcfg.rand_seed = ((uint64_t)DWT_CYCCNT << 32) ^ host_platform_monotonic_ms(NULL) ^ 0x9E3779B97F4A7C15ull;
     if (!vm_host_install_platform(&g_sys, &pcfg)) return "the platform service didn't install";
-    vm_host_tui_set_pool(g_screens, VM_PORTS);
+    vm_host_tui_set_pool(g_screens, PORT_COUNT);
     if (!vm_host_install_tui(&g_sys)) return "the TUI service didn't install";
 
     const char *err = disks_init();
@@ -192,15 +192,14 @@ const char *vmhost_init(void) {
     return NULL;
 }
 
-static const char *load(VmPort port, const Guest *g) {
+static const char *load(PortId port, const Guest *g) {
     /* XIP: the code and constants run from flash, where the image is. */
     VmLoadVmResult r = vm_system_load_vm_stopped(&g_sys, g->start, (size_t)(g->end - g->start),
                                                  SPAWN_DATA_KB * 1024u, VM_BACKING_XIP, VM_BACKING_XIP);
     if (r.code == VM_SYS_ERR_FULL) return "no free VM slot";
     if (r.code == VM_SYS_ERR_NO_ARENA_SPACE) return "out of VM memory";
     if (r.code != VM_SYS_OK) return "the ELF didn't load";
-    g_port[port].t = g_port[port].other ? g_port[port].other
-                   : port == VM_UART ? vm_console_uart() : vm_console_usb(port);
+    g_port[port].t = g_port[port].other ? g_port[port].other : vm_console(port);
     g_port[port].vm = (uint16_t)r.assigned_vm_id;
     g_port[port].busy = true;
     vm_host_set_transport_for_vm(g_port[port].vm, g_port[port].t);
@@ -218,7 +217,7 @@ static const Guest *find(const char *name, const Guest *in, unsigned count) {
     return NULL;
 }
 
-const char *vmhost_start(VmPort port, const char *name) {
+const char *vmhost_start(PortId port, const char *name) {
     if (!g_ready) return "the VM system isn't running";
     if (g_port[port].busy) return "a guest is running there already";
     if (!strcmp(name, guest_os_shell.name)) return load(port, &guest_os_shell);
@@ -226,15 +225,15 @@ const char *vmhost_start(VmPort port, const char *name) {
     if (g) return load(port, g);
     g = find(name, guest_drawers, guest_drawer_count);
     if (!g) return "no such guest";
-    return port == VM_USB && lcdlink_on() ? load(port, g)
+    return port == PORT_SCREEN && lcdlink_on() ? load(port, g)
          : "it draws on a screen: run it from the PC's viewer (examples/09_display)";
 }
 
-void vmhost_set_console(VmPort port, VmHostTransport *t) { g_port[port].other = t; }
+void vmhost_set_console(PortId port, VmHostTransport *t) { g_port[port].other = t; }
 
 /* The port's first guest is only unloaded here, so its id stays its own; what
  * it runs is known by the console they share. */
-void vmhost_stop(VmPort port) {
+void vmhost_stop(PortId port) {
     if (!g_port[port].busy) return;
     const VmCpu *first = g_sys.vms[g_port[port].vm];
     while (!first->halted) {               /* again and again: it may have been starting another */
@@ -259,16 +258,16 @@ static size_t add_names(char *list, size_t len, size_t size, const Guest *in, un
     return len;
 }
 
-const char *vmhost_guests(VmPort port) {
+const char *vmhost_guests(PortId port) {
     static char list[200];
     size_t len = (size_t)snprintf(list, sizeof list, "%s", guest_os_shell.name);
-    if (port == VM_USB && lcdlink_on()) len = add_names(list, len, sizeof list, guest_drawers, guest_drawer_count);
+    if (port == PORT_SCREEN && lcdlink_on()) len = add_names(list, len, sizeof list, guest_drawers, guest_drawer_count);
     add_names(list, len, sizeof list, guest_apps, guest_app_count);
     return list;
 }
 
 void vmhost_poll(void) {
-    for (VmPort p = 0; p < VM_PORTS; p++) {
+    for (PortId p = 0; p < PORT_COUNT; p++) {
         if (!g_port[p].busy || !g_sys.vms[g_port[p].vm]->halted) continue;
         (void)vm_system_unload_vm(&g_sys, g_port[p].vm);
         g_port[p].busy = false;
@@ -276,10 +275,10 @@ void vmhost_poll(void) {
     if (g_ready) place_code();
 }
 
-bool vmhost_busy(VmPort port) { return g_port[port].busy; }
+bool vmhost_busy(PortId port) { return g_port[port].busy; }
 
 bool vmhost_any_busy(void) {
-    for (VmPort p = 0; p < VM_PORTS; p++)
+    for (PortId p = 0; p < PORT_COUNT; p++)
         if (g_port[p].busy) return true;
     return false;
 }
