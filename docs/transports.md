@@ -76,7 +76,7 @@ The host activates a transport via `vm_host_set_transport(t)`. Passing
 presents a TUI frame when there isn't enough then sleeps and tries again,
 and the other VMs run; a large TUI frame goes in slices, only what still
 differs. Without it, `write` waits with every VM behind it. The Nucleo's
-two serial ports have it (`boards/nucleo-h745/cm7/vm_console.c`); TCP and
+five serial ports have it (`boards/nucleo-h745/cm7/vm_console.c`); TCP and
 the pty don't.
 
 ## Universal write policy: LF→CRLF translation
@@ -201,6 +201,13 @@ interactive client.
 USB keyboard. See [terminal.md](terminal.md). The only one that knows its
 `size`. `examples/09_display --shell` uses it.
 
+### A board's serial ports
+
+The Nucleo-H745ZI-Q has five: a UART, and four CDC ACM ports on one USB
+cable, which a PC sees as `/dev/ttyACMn` or COM ports with no driver to
+install. Each has a session of its own. See
+[nucleo-comms.md](nucleo-comms.md).
+
 ## Comparison
 
 | Transport | Platforms       | Network? | TTY semantics | Multi? | Use case                        |
@@ -209,6 +216,7 @@ USB keyboard. See [terminal.md](terminal.md). The only one that knows its
 | pty       | POSIX           | no       | real          | no     | screen/minicom on Linux         |
 | tcp       | all             | yes      | none          | yes    | PuTTY/nc; remote + N-session    |
 | screen    | all             | no       | its own       | no     | a device that needs no PC       |
+| serial    | the Nucleo      | no       | none          | yes    | a shell on each of its ports    |
 
 ## Adding a new transport
 
@@ -279,15 +287,6 @@ they all go through the same vtable.
   (`CreateFile` + `SetCommState`), same vtable. Useful for testing
   the platform talking to a real MCU over USB-to-serial.
 
-- **STM32 UART** — on the eventual MCU build. Same vtable; methods
-  call into the HAL UART driver. Looks identical to dev-host serial
-  to user.
-
-- **USB CDC ACM** — MCU exposing serial-over-USB. From the user's
-  PC it appears as `/dev/ttyACM0` or COM4; from the MCU it's a USB
-  CDC class endpoint. Same vtable; methods call into the USB stack's
-  bulk endpoints.
-
 - **lwIP TCP** — when the MCU gains 10M Ethernet. Same TCP transport
   source code, just compiled against lwIP's sockets API instead of
   the host's. The shim layer at the top of host.c needs one more
@@ -350,10 +349,9 @@ the last one. Reconnect-after-exit is a future refinement.
 
 ### MCU mapping
 
-On the eventual STM32 target, the same machinery maps a UART, a USB
-CDC ACM endpoint, and an Ethernet TCP socket each to a session — so
-one board can serve a local serial console and a remote network shell
-at once, sized by a pool that fits the chip's RAM.
+On the Nucleo the same machinery gives each of its five serial ports a
+session ([nucleo-comms.md](nucleo-comms.md)), sized by a pool that fits the
+chip's RAM. An Ethernet TCP socket would be one more.
 
 ## Round U progress
 

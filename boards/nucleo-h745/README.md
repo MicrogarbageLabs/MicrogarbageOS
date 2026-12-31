@@ -386,7 +386,8 @@ cache is in DTCM anyway (`.dtcmbss`), out of the data cache's way.
   the viewer's link know a port by its number only. Another kind of
   connection takes a `PortDriver` and a line in `cm7/ports.c` for each port,
   and memory for the two more VMs and the screen each one brings
-  (`cm7/vmhost.c`).
+  (`cm7/vmhost.c`). [docs/nucleo-comms.md](../../docs/nucleo-comms.md) has
+  all the layers.
 - **USB:** a device with four CDC ACM serial ports (`cm7/usb_cdc.c`), full
   speed, on the USB2 OTG_FS core and its internal PHY, which CN13 is wired to.
   Four is the most it can have: each takes two of the core's eight IN
