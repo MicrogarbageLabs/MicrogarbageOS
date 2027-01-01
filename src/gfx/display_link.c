@@ -63,6 +63,34 @@ bool link_read_welcome(const uint8_t *data, unsigned n, DisplayInfo *info) {
     return true;
 }
 
+unsigned link_query(uint8_t out[LINK_QUERY_BYTES]) {
+    return link_packet(out, LINK_QUERY, MAGIC, MAGIC_BYTES);
+}
+
+enum { PORT_FAST = 1, PORT_HAS_SCREEN = 2, PORT_NAME = 5, PORT_BOARD = 13,
+       PORT_DATA = LINK_PORT_BYTES - LINK_HEADER };
+
+unsigned link_port(uint8_t out[LINK_PORT_BYTES], const LinkPort *p) {
+    uint8_t data[PORT_DATA] = { 0 };
+    data[0] = (uint8_t)((p->fast ? PORT_FAST : 0) | (p->screen ? PORT_HAS_SCREEN : 0));
+    put16(data + 1, p->bits_per_second & 0xFFFFu);
+    put16(data + 3, p->bits_per_second >> 16);
+    for (unsigned i = 0; i < sizeof p->name - 1 && p->name[i]; i++) data[PORT_NAME + i] = (uint8_t)p->name[i];
+    for (unsigned i = 0; i < sizeof p->board - 1 && p->board[i]; i++) data[PORT_BOARD + i] = (uint8_t)p->board[i];
+    return link_packet(out, LINK_PORT, data, sizeof data);
+}
+
+bool link_read_port(const uint8_t *data, unsigned n, LinkPort *p) {
+    if (n < PORT_DATA) return false;
+    p->fast = (data[0] & PORT_FAST) != 0;
+    p->screen = (data[0] & PORT_HAS_SCREEN) != 0;
+    p->bits_per_second = get16(data + 1) | (uint32_t)get16(data + 3) << 16;
+    memcpy(p->name, data + PORT_NAME, sizeof p->name);
+    memcpy(p->board, data + PORT_BOARD, sizeof p->board);
+    p->name[sizeof p->name - 1] = p->board[sizeof p->board - 1] = 0;
+    return true;
+}
+
 /* ---- reading ---- */
 
 static bool header_so_far(const uint8_t *h, unsigned n) {
@@ -88,22 +116,31 @@ bool link_read(LinkReader *r, uint8_t byte) {
     return true;
 }
 
-unsigned link_listen(LinkListener *l, uint8_t byte, uint8_t out[LINK_HELLO_BYTES],
-                     LinkHello *hello, bool *heard) {
+/* Whether n bytes could be the start of a packet with the magic in it. */
+static bool could_be(const uint8_t *held, unsigned n, uint8_t type, unsigned data) {
     uint8_t want[LINK_HEADER + MAGIC_BYTES];
-    unsigned n = 0;
-    put_header(want, LINK_HELLO, HELLO_DATA);
+    put_header(want, type, data);
     memcpy(want + LINK_HEADER, MAGIC, MAGIC_BYTES);
-    *heard = false;
-    if (l->n < sizeof want && byte != want[l->n]) {     /* not one: 0xFF is only the first byte, */
-        memcpy(out, l->held, n = l->n);                 /* so another can only start here */
-        l->n = 0;
-        if (byte != want[0]) { out[n++] = byte; return n; }
-    }
+    return memcmp(held, want, n < sizeof want ? n : sizeof want) == 0;
+}
+
+unsigned link_listen(LinkListener *l, uint8_t byte, uint8_t out[LINK_HELLO_BYTES],
+                     LinkHello *hello, LinkHeard *heard) {
+    unsigned n = 0;
+    *heard = LINK_HEARD_NOTHING;
     l->held[l->n++] = byte;
-    if (l->n == LINK_HELLO_BYTES) {
+    bool query = could_be(l->held, l->n, LINK_QUERY, MAGIC_BYTES);
+    if (!query && !could_be(l->held, l->n, LINK_HELLO, HELLO_DATA)) {
+        memcpy(out, l->held, n = l->n - 1);              /* neither: 0xFF is only the first byte, */
+        l->n = 0;                                        /* so another can only start here */
+        if (byte == 0xFF) l->held[l->n++] = byte;
+        else              out[n++] = byte;
+    } else if (query && l->n == LINK_QUERY_BYTES) {
         l->n = 0;
-        *heard = link_read_hello(l->held + LINK_HEADER, HELLO_DATA, hello);
+        *heard = LINK_HEARD_QUERY;
+    } else if (l->n == LINK_HELLO_BYTES) {
+        l->n = 0;
+        if (link_read_hello(l->held + LINK_HEADER, HELLO_DATA, hello)) *heard = LINK_HEARD_HELLO;
     }
     return n;
 }

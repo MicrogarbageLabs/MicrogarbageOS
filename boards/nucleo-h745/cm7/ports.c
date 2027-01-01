@@ -12,6 +12,7 @@
 enum { WAIT_MS = 50 };
 
 static const PortDriver k_usb = {
+    12000000, true,
     usb_cdc_open, usb_cdc_opens, usb_cdc_getc, usb_cdc_write, usb_cdc_tx_room, usb_cdc_tx_drop,
 };
 
@@ -22,7 +23,7 @@ static int      uart_getc(unsigned n)  { (void)n; return board_uart_getc(); }
 static size_t   uart_write(unsigned n, const char *data, size_t len) { (void)n; return board_uart_write(data, len); }
 static size_t   uart_room(unsigned n)  { (void)n; return board_uart_room(); }
 static void     uart_drop(unsigned n)  { (void)n; board_uart_drop(); }
-static const PortDriver k_uart = { uart_open, uart_opens, uart_getc, uart_write, uart_room, uart_drop };
+static const PortDriver k_uart = { 115200, false, uart_open, uart_opens, uart_getc, uart_write, uart_room, uart_drop };
 
 static const struct { const char *name; const PortDriver *driver; unsigned unit; } k_ports[] = {
     [PORT_USB1] = { "usb1", &k_usb,  0 },
@@ -35,7 +36,7 @@ _Static_assert(sizeof k_ports / sizeof k_ports[0] == PORT_COUNT, "every port has
 _Static_assert(PORT_USB4 - PORT_USB1 + 1 == USB_PORTS, "every USB port is here");
 
 static struct {
-    int    (*filter)(void);
+    int    (*filter)(PortId);
     uint32_t opens;                        /* these two as port_event last saw them */
     bool     open;
     volatile bool stalled;                 /* the far end stopped taking what's sent */
@@ -59,6 +60,8 @@ int port_named(const char *name) {
     return -1;
 }
 
+bool     port_fast(PortId p)     { return k_ports[p].driver->fast; }
+uint32_t port_bits_per_second(PortId p) { return k_ports[p].driver->bits_per_second; }
 bool     port_open(PortId p)     { return k_ports[p].driver->open(k_ports[p].unit); }
 uint32_t port_opens(PortId p)    { return k_ports[p].driver->opens(k_ports[p].unit); }
 size_t   port_room(PortId p)     { return k_ports[p].driver->room(k_ports[p].unit); }
@@ -68,8 +71,8 @@ size_t   port_write(PortId p, const char *data, size_t len) {
     return k_ports[p].driver->write(k_ports[p].unit, data, len);
 }
 
-int  port_getc(PortId p) { return g_ports[p].filter ? g_ports[p].filter() : port_getc_raw(p); }
-void port_filter(PortId p, int (*getc)(void)) { g_ports[p].filter = getc; }
+int  port_getc(PortId p) { return g_ports[p].filter ? g_ports[p].filter(p) : port_getc_raw(p); }
+void port_filter(PortId p, int (*getc)(PortId)) { g_ports[p].filter = getc; }
 
 bool port_send(PortId p, const char *data, size_t len) {
     uint32_t start = host_platform_monotonic_ms(NULL);

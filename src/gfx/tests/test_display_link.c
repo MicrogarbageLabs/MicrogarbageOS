@@ -185,11 +185,11 @@ HXTEST(a_hello_is_found_among_what_is_typed) {
     memcpy(stream + n, hello, sizeof hello); n += sizeof hello;     /* and a whole one */
     memcpy(stream + n, "x", 1); n += 1;
     for (unsigned i = 0; i < n; i++) {
-        bool     heard;
+        LinkHeard heard;
         unsigned k = link_listen(&l, stream[i], out, &h, &heard);
         memcpy(typed + got, out, k);
         got += k;
-        if (heard) heard_at = (int)i;
+        if (heard == LINK_HEARD_HELLO) heard_at = (int)i;
     }
     HXCHECK_EQ_INT((int)n - 2, heard_at);
     HXCHECK_EQ_INT(4 + 9 + 1, (int)got);
@@ -207,11 +207,60 @@ HXTEST(typing_is_never_held_back) {
     LinkListener l = { 0 };
     for (int c = 0; c < 255; c++) {                          /* 0xFF alone starts a hello */
         uint8_t   out[LINK_HELLO_BYTES];
-        bool      heard;
+        LinkHeard heard;
         LinkHello h;
         HXCHECK_EQ_INT(1, (int)link_listen(&l, (uint8_t)c, out, &h, &heard));
         HXCHECK_EQ_INT(c, out[0]);
     }
+}
+
+/* Typing, half a query, a whole one in the middle of a word, half a hello,
+ * a query straight after it, and a hello. */
+HXTEST(a_query_is_heard_among_typing) {
+    uint8_t      stream[200], out[LINK_HELLO_BYTES], typed[200], query[LINK_QUERY_BYTES], hello[LINK_HELLO_BYTES];
+    unsigned     n = 0, got = 0, queries = 0, hellos = 0;
+    LinkListener l = { 0 };
+    LinkHello    h;
+    HXREQUIRE_EQ_INT(LINK_QUERY_BYTES, link_query(query));
+    link_hello(hello, &k_hello);
+    memcpy(stream + n, "l", 1); n += 1;
+    memcpy(stream + n, query, 9); n += 9;
+    memcpy(stream + n, query, sizeof query); n += sizeof query;
+    memcpy(stream + n, "s\r", 2); n += 2;
+    memcpy(stream + n, hello, 9); n += 9;
+    memcpy(stream + n, query, sizeof query); n += sizeof query;
+    memcpy(stream + n, hello, sizeof hello); n += sizeof hello;
+    for (unsigned i = 0; i < n; i++) {
+        LinkHeard heard;
+        unsigned  k = link_listen(&l, stream[i], out, &h, &heard);
+        memcpy(typed + got, out, k);
+        got += k;
+        queries += heard == LINK_HEARD_QUERY;
+        hellos += heard == LINK_HEARD_HELLO;
+    }
+    HXCHECK_EQ_INT(2, (int)queries);
+    HXCHECK_EQ_INT(1, (int)hellos);
+    HXREQUIRE_EQ_INT(1 + 9 + 2 + 9, (int)got);
+    HXCHECK(memcmp(typed, stream, 10) == 0 && memcmp(typed + 10, "s\r", 2) == 0 && memcmp(typed + 12, hello, 9) == 0);
+}
+
+HXTEST(a_port_says_what_it_is) {
+    const LinkPort p = { .fast = true, .screen = false, .bits_per_second = 12000000,
+                         .name = "usb2", .board = "a board whose name is to" };      /* no room for a 0 */
+    uint8_t    out[LINK_PORT_BYTES];
+    LinkPort   back = { .screen = true };
+    LinkReader r = { 0 };
+    bool       whole = false;
+    HXREQUIRE_EQ_INT(LINK_PORT_BYTES, link_port(out, &p));
+    for (const char *t = "\x1b[2J$ \xFF"; *t; t++) HXCHECK(!link_read(&r, (uint8_t)*t));   /* a shell's, before it */
+    for (unsigned i = 0; i < sizeof out; i++) whole = link_read(&r, out[i]);
+    HXREQUIRE(whole && r.type == LINK_PORT);
+    HXCHECK(!link_read_port(r.data, r.bytes - 1u, &back));
+    HXREQUIRE(link_read_port(r.data, r.bytes, &back));
+    HXCHECK(back.fast && !back.screen);
+    HXCHECK_EQ_INT(12000000, (int)back.bits_per_second);
+    HXCHECK(strcmp("usb2", back.name) == 0);
+    HXCHECK(strcmp("a board whose name is t", back.board) == 0);
 }
 
 HXTEST(a_name_too_long_is_cut) {

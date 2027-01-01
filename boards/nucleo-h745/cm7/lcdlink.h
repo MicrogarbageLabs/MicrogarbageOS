@@ -4,7 +4,7 @@
  *
  *  A terminal that opens the port gets the shell. The PC's viewer
  *  (examples/09_display, viewer) opens it and says hello
- *  (gfx/display_link.h): what was running stops, and the port carries a
+ *  (gfx/display_link.h; listen.h hears it): what was running stops, and the port carries a
  *  picture one way and keys the other, with the program the viewer
  *  asked for on them, until it's closed. A guest that opens the display
  *  has it; what others print is on a terminal drawn there.
@@ -13,11 +13,10 @@
 #ifndef BOARD_LCDLINK_H
 #define BOARD_LCDLINK_H
 
+#include "ports.h"
+
 #include <stdbool.h>
 #include <stdint.h>
-
-/* From now on it looks through what comes on the port. */
-void lcdlink_init(void);
 
 /* The port is a screen now. */
 bool lcdlink_on(void);
@@ -30,6 +29,9 @@ bool lcdlink_poll(void);
  * opens: port_opens as it was then. What comes after another opening
  * waits until this is told of that one too. */
 void lcdlink_reset(uint32_t opens);
+
+/* A hello came on another port: says which has the screen. */
+void lcdlink_refuse(PortId p);
 
 /* The program ended: the viewer is told. */
 void lcdlink_ended(void);

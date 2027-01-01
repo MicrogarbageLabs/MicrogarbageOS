@@ -27,6 +27,9 @@ enum {
 
 /* What carries a port. None of these waits. unit: which of the driver's. */
 typedef struct {
+    /* Of the wire. fast: USB all the way, with no UART to set the pace. */
+    uint32_t bits_per_second;
+    bool     fast;
     /* Whether a terminal is there. One that can't tell says yes. */
     bool     (*open)(unsigned unit);
     /* How many times one has come, so that closing and opening again between
@@ -45,6 +48,8 @@ const char *port_name(PortId p);           /* "usb1" */
 const char *port_names(void);              /* "usb1|usb2|..." */
 int         port_named(const char *name);  /* or -1 */
 
+bool     port_fast(PortId p);
+uint32_t port_bits_per_second(PortId p);
 bool     port_open(PortId p);
 uint32_t port_opens(PortId p);
 size_t   port_write(PortId p, const char *data, size_t len);
@@ -59,7 +64,7 @@ bool port_send(PortId p, const char *data, size_t len);
 int port_getc(PortId p);
 /* Something that looks through what comes first, and hands on the rest: from
  * now on port_getc asks it. It reads the port itself with port_getc_raw. */
-void port_filter(PortId p, int (*getc)(void));
+void port_filter(PortId p, int (*getc)(PortId));
 int  port_getc_raw(PortId p);
 
 /* What happened to a port since the last call, for the main loop alone. One

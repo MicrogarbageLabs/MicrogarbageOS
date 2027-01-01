@@ -10,14 +10,24 @@
  *  The same port can be a terminal's. The PC starts with a hello, 47
  *  bytes that nobody types, which a LinkListener finds among what is.
  *
+ *  Before that it can ask what kind of port it has opened, with a query of
+ *  15 bytes that changes nothing: whatever runs there goes on, and never
+ *  sees it. A device answers on every port it has, so a program that needs
+ *  a fast one can tell it from a UART behind a USB adapter, which looks the
+ *  same to the PC. No answer: not a device that knows this.
+ *
  *  A packet is 0xFF, 'M', its type, its length in 2 bytes, and that
  *  many bytes (512 at most). Numbers are little-endian.
  *
  *    from the PC
+ *      Q  query: "mgdisplay1". Not once there's been a hello
  *      H  hello: "mgdisplay1", then the screen it wants (LinkHello)
  *      K  a key: its USB HID usage, 1 down or 0 up
  *      P  the keyboard: 1 plugged in, 0 out
  *    from the device
+ *      I  which port this is, the answer to a query (LinkPort): 1 byte of
+ *         bits, 1 fast and 2 has the screen; its bits a second (4); its name
+ *         (8) and the board's (24), padded with zeros. More may follow one day
  *      W  welcome: width, height (2 bytes each), format, bits of grey
  *      E  it can't: why, as text
  *      C  colours: the first's number, then 3 bytes each, R G B
@@ -50,12 +60,13 @@
 #define LINK_PAYLOAD  512
 
 enum {
-    LINK_HELLO = 'H', LINK_KEY = 'K', LINK_PLUG = 'P',
-    LINK_WELCOME = 'W', LINK_ERROR = 'E', LINK_COLOURS = 'C', LINK_RECT = 'R',
+    LINK_QUERY = 'Q', LINK_HELLO = 'H', LINK_KEY = 'K', LINK_PLUG = 'P',
+    LINK_PORT = 'I', LINK_WELCOME = 'W', LINK_ERROR = 'E', LINK_COLOURS = 'C', LINK_RECT = 'R',
     LINK_PIXELS = 'D', LINK_SHOW = 'F', LINK_ENDED = 'X'
 };
 
-/* What the PC asks for. */
+/* What the PC asks for. A width of 0: the screen the device has, or stands in
+ * for, which its welcome then tells. */
 #define LINK_NAME 24
 typedef struct {
     uint16_t width, height;
@@ -65,9 +76,22 @@ typedef struct {
 } LinkHello;
 #define LINK_HELLO_BYTES (LINK_HEADER + 10 + 8 + LINK_NAME)
 
+/* What the device says of the port it's asked on. */
+typedef struct {
+    bool     fast;                       /* USB all the way: no UART on the way sets its speed */
+    bool     screen;                     /* a hello here gets a screen */
+    uint32_t bits_per_second;            /* of the wire */
+    char     name[8];                    /* the device's own for it: "usb1" */
+    char     board[24];
+} LinkPort;
+#define LINK_QUERY_BYTES (LINK_HEADER + 10)
+#define LINK_PORT_BYTES  (LINK_HEADER + 1 + 4 + 8 + 24)
+
 /* Writes a packet, LINK_HEADER + n bytes, and returns that. */
 unsigned link_packet(uint8_t *out, uint8_t type, const void *payload, unsigned n);
 unsigned link_hello(uint8_t out[LINK_HELLO_BYTES], const LinkHello *hello);
+unsigned link_query(uint8_t out[LINK_QUERY_BYTES]);
+unsigned link_port(uint8_t out[LINK_PORT_BYTES], const LinkPort *port);
 
 /* ---- packets out of a stream, at either end ---- */
 
@@ -84,18 +108,22 @@ typedef struct {
 bool link_read(LinkReader *r, uint8_t byte);
 /* A hello's payload. False if it isn't one. */
 bool link_read_hello(const uint8_t *data, unsigned n, LinkHello *hello);
+/* The answer to a query. */
+bool link_read_port(const uint8_t *data, unsigned n, LinkPort *port);
 /* A welcome's: width, height, format and grey, the rest left alone. */
 bool link_read_welcome(const uint8_t *data, unsigned n, DisplayInfo *info);
 
-/* ---- a hello, among what's typed on a terminal ---- */
+/* ---- a hello or a query, among what's typed on a terminal ---- */
 
 typedef struct { uint8_t held[LINK_HELLO_BYTES]; unsigned n; } LinkListener;   /* starts as zeros */
 
-/* The next byte. What isn't a hello goes to `out`, and how many bytes that is
- * is returned: a hello's first few are held until it's clear they aren't one.
- * *heard: `hello` has come. */
+typedef enum { LINK_HEARD_NOTHING = 0, LINK_HEARD_HELLO, LINK_HEARD_QUERY } LinkHeard;
+
+/* The next byte. What's neither goes to `out`, and how many bytes that is
+ * is returned: the first few of one are held until it's clear they aren't.
+ * *heard: one is complete; a hello is in `hello`. */
 unsigned link_listen(LinkListener *l, uint8_t byte, uint8_t out[LINK_HELLO_BYTES],
-                     LinkHello *hello, bool *heard);
+                     LinkHello *hello, LinkHeard *heard);
 
 /* ---- the device's end ---- */
 

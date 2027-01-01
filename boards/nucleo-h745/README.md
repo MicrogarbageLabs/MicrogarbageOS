@@ -135,7 +135,8 @@ in `/host`, on a terminal drawn on the screen. `--port=/dev/ttyACM0`, or
 `--port=COM5` on Windows (`-t viewer-windows`), says which port; Linux
 finds it (the others stay terminals: there is memory for one screen). A terminal gets the shell as before: the viewer begins with a
 hello, and only then does the port change (`cm7/lcdlink.c`; the bytes are
-in `include/gfx/display_link.h`). **What was running on that port ends** when
+in `include/gfx/display_link.h`). mgLCD, a project of its own, is the same
+with a list to pick the port from. **What was running on that port ends** when
 the viewer connects, and the viewer's program when its window closes. The
 other ports' shells carry on through both.
 
@@ -383,7 +384,8 @@ cache is in DTCM anyway (`.dtcmbss`), out of the data cache's way.
 - **The ports:** `cm7/ports.h` puts one interface over the USB ports and the
   UART: whether a terminal is there, how often one has come, bytes in, bytes
   out and how many fit. The main loop, the guests' consoles, the shells and
-  the viewer's link know a port by its number only. Another kind of
+  the viewer's link know a port by its number only. A program on the PC can ask
+  any of them whether it's a fast one (`cm7/listen.c`). Another kind of
   connection takes a `PortDriver` and a line in `cm7/ports.c` for each port,
   and memory for the two more VMs and the screen each one brings
   (`cm7/vmhost.c`). [docs/nucleo-comms.md](../../docs/nucleo-comms.md) has

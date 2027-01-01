@@ -9,6 +9,7 @@
 #include "board.h"
 #include "h745.h"
 #include "lcdlink.h"
+#include "listen.h"
 #include "ports.h"
 #include "rtt.h"
 #include "shell.h"
@@ -66,7 +67,7 @@ static void main_loop(void *arg) {
     (void)arg;
     board_console_to(PORT_RTT);
     shell_prompt(PORT_RTT);
-    lcdlink_init();
+    listen_init();
 
     bool     was_busy[PORT_COUNT] = { false };
     uint32_t next_beat = 0;
@@ -77,11 +78,16 @@ static void main_loop(void *arg) {
         for (PortId p = 0; p < PORT_COUNT; p++) {
             uint32_t  opens;
             PortEvent event = port_event(p, &opens);
+            if (event != PORT_SAME) listen_reset(p, opens);
             if (event != PORT_SAME && p == PORT_SCREEN) lcdlink_reset(opens);
             if (event == PORT_OPENED) welcome(p);
         }
 
         lcdlink_poll();
+        for (PortId p = 0; p < PORT_COUNT; p++) {
+            LinkHello hello;
+            if (p != PORT_SCREEN && listen_poll(p, &hello)) lcdlink_refuse(p);
+        }
         int c;
         /* While a guest runs on a port, what's typed there is its input. */
         for (PortId p = 0; p < PORT_COUNT; p++)

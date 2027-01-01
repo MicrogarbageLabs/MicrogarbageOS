@@ -2,6 +2,7 @@
  *  lcdlink.c — see lcdlink.h. Public domain (CC0). No warranty.
  * ============================================================ */
 #include "lcdlink.h"
+#include "listen.h"
 #include "screen.h"
 #include "ports.h"
 #include "vmhost.h"
@@ -18,13 +19,6 @@ static uint32_t g_opens;                   /* the opening of the port this is ab
 static bool g_on;                          /* a screen, not a terminal's */
 static bool g_drawing;                     /* there is one: the hello made sense */
 
-/* While it's a terminal's: what's typed, and perhaps the start of a hello.
- * More than the port's driver holds, so that a hello behind bytes that nobody
- * read still gets here after lcdlink_reset. */
-static uint8_t      g_typed[1024];
-static unsigned     g_head, g_count;
-static LinkListener g_listener;
-
 /* While it's a screen: */
 static DisplayLink  g_link;
 static LinkReader   g_reader;
@@ -34,14 +28,26 @@ static VmHostTerm   g_console;
  * more lines above; a bigger one in 1 bit gets bigger letters. */
 static TermCell     g_cells[TERM_CELLS(53, 30, 40)] __attribute__((section(".axibss")));
 
+/* The LCD this board says it has, if the PC asks for none of its own: what the
+ * panel that goes on it will be (gfx/panel_st7789.h), on its side. */
+static const DisplayInfo k_lcd = { .width = 320, .height = 240, .format = GFX_8BIT };
+
 static uint32_t room(void *ctx) { (void)ctx; return (uint32_t)port_room(PORT_SCREEN); }
 static void write(void *ctx, const uint8_t *data, uint32_t n) { (void)ctx; port_write(PORT_SCREEN, (const char *)data, n); }
 
-static void refuse(const char *why) {
+static void refuse_on(PortId p, const char *why) {
     uint8_t packet[LINK_HEADER + 240];
     size_t  n = strlen(why);
     unsigned bytes = link_packet(packet, LINK_ERROR, why, n > 240 ? 240 : (unsigned)n);
-    write(NULL, packet, bytes);
+    port_write(p, (const char *)packet, bytes);
+}
+static void refuse(const char *why) { refuse_on(PORT_SCREEN, why); }
+
+void lcdlink_refuse(PortId p) {
+    char why[120];
+    snprintf(why, sizeof why, "%s is %s: the screen is on %s", port_name(p),
+             port_fast(p) ? "a terminal's" : "a slow serial port", port_name(PORT_SCREEN));
+    refuse_on(p, why);
 }
 
 static bool open_console(const DisplayInfo *info) {
@@ -61,6 +67,13 @@ static bool open_console(const DisplayInfo *info) {
 static void start(const LinkHello *h) {
     DisplayInfo info = { .width = h->width, .height = h->height, .format = h->format, .grey = h->grey,
                          .scale = h->letters, .align_x = h->format == GFX_1BIT ? 8 : 1, .align_y = 1 };
+    if (!h->width) {
+        info.width = k_lcd.width;
+        info.height = k_lcd.height;
+        info.format = k_lcd.format;
+        info.grey = k_lcd.grey;
+        info.align_x = k_lcd.format == GFX_1BIT ? 8 : 1;
+    }
     vmhost_stop(PORT_SCREEN);
     port_drop(PORT_SCREEN);
     g_on = true;
@@ -82,13 +95,11 @@ static void start(const LinkHello *h) {
         return;
     }
     g_drawing = true;
-    printf("\n%s is a screen, %ux%u.\n", port_name(PORT_SCREEN), (unsigned)h->width, (unsigned)h->height);
+    printf("\n%s is a screen, %ux%u.\n", port_name(PORT_SCREEN), (unsigned)info.width, (unsigned)info.height);
 }
 
 void lcdlink_reset(uint32_t opens) {
     g_opens = opens;
-    g_head = g_count = 0;
-    memset(&g_listener, 0, sizeof g_listener);
     if (!g_on) return;
     vmhost_stop(PORT_SCREEN);
     screen_close();
@@ -96,20 +107,6 @@ void lcdlink_reset(uint32_t opens) {
     port_drop(PORT_SCREEN);
     g_on = g_drawing = false;
     printf("\n%s is a terminal's again.\n", port_name(PORT_SCREEN));
-}
-
-static bool listen(void) {
-    LinkHello hello;
-    bool      heard = false, any = false;
-    int       c;
-    while (!heard && sizeof g_typed - g_count >= LINK_HELLO_BYTES && (c = port_getc_raw(PORT_SCREEN)) >= 0) {
-        uint8_t  out[LINK_HELLO_BYTES];
-        unsigned n = link_listen(&g_listener, (uint8_t)c, out, &hello, &heard);
-        for (unsigned i = 0; i < n; i++) g_typed[(g_head + g_count++) % sizeof g_typed] = out[i];
-        any = true;
-    }
-    if (heard) start(&hello);
-    return any;
 }
 
 static bool take_packets(uint32_t now) {
@@ -141,7 +138,13 @@ bool lcdlink_on(void) { return g_on; }
 
 bool lcdlink_poll(void) {
     if (port_opens(PORT_SCREEN) != g_opens) return false;
-    if (!g_on) return listen();
+    if (!g_on) {
+        LinkHello hello;
+        if (!listen_poll(PORT_SCREEN, &hello)) return false;
+        listen_reset(PORT_SCREEN, g_opens);      /* what was typed was for what ran here */
+        start(&hello);
+        return true;
+    }
     uint32_t now = host_platform_monotonic_ms(NULL);
     bool     any = take_packets(now);
     if (!g_drawing) return any;
@@ -158,14 +161,3 @@ void lcdlink_ended(void) {
     display_link_ended(&g_link);
     vm_pre_unlock(VM_LOCK_SCREEN);
 }
-
-/* The port's filter (ports.h): a byte typed on a terminal, or -1. */
-static int typed(void) {
-    if (g_on || !g_count) return -1;
-    int c = g_typed[g_head];
-    g_head = (g_head + 1u) % sizeof g_typed;
-    g_count--;
-    return c;
-}
-
-void lcdlink_init(void) { port_filter(PORT_SCREEN, typed); }
