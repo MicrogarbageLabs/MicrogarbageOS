@@ -140,6 +140,11 @@ in `include/gfx/display_link.h`). **What was running on that port ends** when
 the viewer connects, and the viewer's program when its window closes. The
 other ports' shells carry on through both.
 
+mgLCD can also ask for a character LCD, such as a 16x2
+([docs/text-lcd.md](../../docs/text-lcd.md)). `lcd` is the program for one, and
+what any other prints is on it too. If the board is to say that it has one
+itself, give `k_text_lcd` in `cm7/lcdlink.c` its columns and rows.
+
 The screen is up to 320x240 in 8 bits (colour or grey), or some 640x480
 in 1. Only what changed is sent, compressed: demo.elf at 320x240 in
 colour runs at its 60 frames a second, on 160 KB a second of USB. The

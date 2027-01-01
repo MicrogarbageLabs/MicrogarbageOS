@@ -41,6 +41,7 @@ programs also draw on its screen and read its keys directly, through
 | Ports (`cm7/ports.h`) | the same by port number, and `port_event`, `port_send`, `port_filter` | `ports.c` |
 | `VmHostTransport` (`vm/vm_host_transport.h`) | a console: `read_nonblock`, `write`, `flush`, `set_raw`, and if wanted `close`, `size`, `room` | `vm_console.c`; `VmHostTerm` on a screen; stdio, TCP and the pty on a PC |
 | VM host (`cm7/vmhost.h`) | `vmhost_start`, `vmhost_stop`, `vmhost_busy`, `vmhost_set_console`, by port | `vmhost.c` |
+| `TextLcdBackend` (`gfx/text_lcd.h`) | `text`, and if it has them `glyph`, `control`, `show` | `text_lcd_link` here; the view that draws one in a window |
 | `DisplayBackend` (`gfx/display.h`) | `present`, `palette`, and `copy` if wanted | `display_link` here; a window; the ST7789 driver |
 | Viewer protocol (`gfx/display_link.h`) | packets: what port is this, a hello, keys, rectangles, pixels, "the frame is whole". Needs only `room` and `write` | the same code at both ends |
 

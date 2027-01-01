@@ -32,12 +32,12 @@ cp "$TMPL/main.c" "$TMPL/app.hxproj" "$TMPL/README.md" "$OUT/"
 cp "$REPO_ROOT/examples/common/guest.ld" "$OUT/guest.ld"
 
 # SDK: host-hook headers + mini-libc headers + runtime sources.
-cp "$SDK/vm_runtime.h" "$SDK/audio.h" "$SDK/tui.h" "$SDK/fs.h" "$SDK/gfx.h" "$SDK/input.h" "$SDK/hxuu_guest.h" "$OUT/include/"
+cp "$SDK/vm_runtime.h" "$SDK/audio.h" "$SDK/tui.h" "$SDK/fs.h" "$SDK/gfx.h" "$SDK/text_lcd.h" "$SDK/input.h" "$SDK/hxuu_guest.h" "$OUT/include/"
 cp "$SDK"/include/*.h "$OUT/include/"
-cp "$SDK/vm_runtime.c" "$SDK/tui.c" "$SDK/gfx.c" "$SDK/input.c" "$SDK/hxuu_guest.c" "$OUT/src/"
+cp "$SDK/vm_runtime.c" "$SDK/tui.c" "$SDK/gfx.c" "$SDK/text_lcd.c" "$SDK/input.c" "$SDK/hxuu_guest.c" "$OUT/src/"
 cp "$HXUUI"/include/*.h "$OUT/include/"
 cp "$HXUUI/src/gui.c" "$OUT/src/hxuui_gui.c"     # drawn by hxuu_guest.c
-cp "$REPO_ROOT"/include/gfx/gfx_list.h "$REPO_ROOT"/include/gfx/gfx_widths.h "$OUT/include/gfx/"
+cp "$REPO_ROOT"/include/gfx/gfx_list.h "$REPO_ROOT"/include/gfx/gfx_widths.h "$REPO_ROOT"/include/gfx/text_lcd_info.h "$OUT/include/gfx/"
 cp "$REPO_ROOT/include/input/input_events.h" "$OUT/include/input/"
 cp "$SDK/mg_math.c" "$OUT/src/"     # math.h's functions: for hard-float apps (app.hxproj says how)
 

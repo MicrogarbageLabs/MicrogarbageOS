@@ -112,6 +112,15 @@
 #define SYS_GFX_PRESENT             1283
 #define SYS_GFX_PALETTE             1284
 
+/* A character LCD (text_lcd.h) */
+#define SYS_LCD_INFO                1285
+#define SYS_LCD_OPEN                1286
+#define SYS_LCD_CLOSE               1287
+#define SYS_LCD_WRITE               1288
+#define SYS_LCD_GLYPH               1289
+#define SYS_LCD_CURSOR              1290
+#define SYS_LCD_LIGHT               1291
+
 /* Key events (input.h) */
 #define SYS_INPUT_OPEN              1296
 #define SYS_INPUT_CLOSE             1297

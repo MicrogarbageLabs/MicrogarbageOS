@@ -8,6 +8,10 @@
  * --shell puts a terminal on the screen instead (vm/vm_host_term.h) and runs
  * the shell of 05_shell on it, which runs other guests of either kind.
  *
+ * --lcd=16x2 is a character LCD instead (gfx/text_lcd.h), drawn as one looks:
+ * the console is on it until a guest takes it (vm/vm_host_text_lcd.h), and
+ * there are no pixels for SYS_GFX_*.
+ *
  * The window's keys go to a pretend USB keyboard (pretend_keyboard.h), and come
  * back through the USB host as they would on a device with a real one: F12
  * plugs it in and out.
@@ -32,6 +36,7 @@
 #include "vm/vm_host_platform.h"
 #include "vm/vm_host_stdio.h"
 #include "vm/vm_host_term.h"
+#include "vm/vm_host_text_lcd.h"
 #include "vm/vm_host_tui.h"
 #include "vm/vm_system.h"
 
@@ -61,7 +66,13 @@ static atomic_bool  g_stop;
 static TermCell   g_cells[TERM_CELLS(1024 / TERM_CELL_W, 1024 / TERM_CELL_H, HISTORY)];
 static Term       g_term;
 static VmHostTerm g_console;
-static bool       g_shell;       /* the console is on the screen */
+static bool       g_shell;
+static bool       g_on_screen;   /* the console is */
+
+/* --lcd: each of its dots is a few of the display's. */
+enum { LCD_DOT = 4 };
+static TextLcd     g_lcd;
+static TextLcdView g_lcd_view;
 
 /* The files: /td0, a RAM disk, and with --files=DIR a folder of the PC's. */
 static uint8_t       g_disk[128 * 1024];
@@ -92,6 +103,8 @@ static void usage(void) {
           "  --shell        the shell, on 320x240 in colour unless told otherwise,\n"
           "                 with the programs of 05_shell/host_files_src in /host\n"
           "  --files=DIR    this folder as /host, to read\n"
+          "  --lcd=CxR      a character LCD of C columns and R rows, such as 16x2\n"
+          "  --lcd=CxR,N    and N characters that programs can draw, 0 to 16 (8)\n"
           "  --size=WxH     the screen, 128x64 unless given (up to 1024x1024)\n"
           "  --color        8-bit colour; otherwise 1-bit\n"
           "  --grey=BITS    shades of grey, 1 to 8 bits of them (2 is 4 shades, 4 is 16)\n"
@@ -157,7 +170,7 @@ static void *run_vm(void *arg) {
     uint32_t start = host_platform_monotonic_ms(NULL);
     while (!atomic_load(&g_stop) && !host_platform_stop_requested()) {
         keyboard_poll();
-        if (g_shell) (void)vm_host_term_poll(&g_console, host_platform_monotonic_ms(NULL));
+        if (g_on_screen) (void)vm_host_term_poll(&g_console, host_platform_monotonic_ms(NULL));
         VmSchedStepResult r = vm_system_step(&g_sys);
         if (r == VM_SCHED_ALL_HALTED) break;
         if (r != VM_SCHED_RAN) host_platform_sleep_ms(1);
@@ -167,7 +180,7 @@ static void *run_vm(void *arg) {
     }
     /* A guest that ended leaves its picture, or what it last printed, up until
      * the window is closed. */
-    for (int ms = 0; ms < 2000 && g_shell && !g_console.away && !atomic_load(&g_stop); ms++) {
+    for (int ms = 0; ms < 2000 && g_on_screen && !g_console.away && !atomic_load(&g_stop); ms++) {
         if (!vm_host_term_poll(&g_console, host_platform_monotonic_ms(NULL))) break;
         host_platform_sleep_ms(1);
     }
@@ -181,13 +194,16 @@ int main(int argc, char **argv) {
     const InputLayout *layout = &input_layout_us;
     bool        unplugged = false;
     unsigned    width = 0, height = 0, buffers = 2, grey = 0;
-    int         letters = 0;
+    int         letters = 0, scale_dot = LCD_DOT;
+    unsigned    lcd_cols = 0, lcd_rows = 0, glyphs = 8;
+    TextLcdInfo lcd = { .cell_w = 5, .cell_h = 8, .flags = TEXT_LCD_LINE | TEXT_LCD_BLOCK | TEXT_LCD_LIGHT };
     DisplayHxuiConfig cfg = { .title = "microgarbage display", .format = GFX_1BIT, .scale = 0,
                               .dots = true, .paper = 0xB4C2A2, .ink = 0x1F2A24 };
 
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
         if (sscanf(a, "--size=%ux%u", &width, &height) == 2) continue;
+        if (sscanf(a, "--lcd=%ux%u,%u", &lcd_cols, &lcd_rows, &glyphs) >= 2) continue;
         if (sscanf(a, "--scale=%d", &cfg.scale) == 1) continue;
         if (sscanf(a, "--letters=%d", &letters) == 1 && letters >= 0 && letters <= 16) continue;
         if (sscanf(a, "--buffers=%u", &buffers) == 1) continue;
@@ -208,10 +224,29 @@ int main(int argc, char **argv) {
         if (a[0] == '-') { usage(); return 2; }
         elf_path = a;
     }
-    if (g_shell && grey) {
+    if (g_shell && grey && !lcd_cols) {
         fputs("host: --shell is in colour or 1-bit, not --grey\n", stderr);
         return 2;
     }
+    if (lcd_cols) {
+        int w, h;
+        if (lcd_cols > TEXT_LCD_COLS || !lcd_rows || lcd_cols * lcd_rows > TEXT_LCD_CELLS || glyphs > TEXT_LCD_GLYPHS) {
+            fputs("host: --lcd is 1x1 to 80x4, with up to 16 characters to draw\n", stderr);
+            return 2;
+        }
+        lcd.cols = (uint8_t)lcd_cols;
+        lcd.rows = (uint8_t)lcd_rows;
+        lcd.glyphs = (uint8_t)glyphs;
+        text_lcd_view_size(&lcd, LCD_DOT, &w, &h);
+        while (w > 1024) text_lcd_view_size(&lcd, --scale_dot, &w, &h);
+        width = (unsigned)w;
+        height = (unsigned)h;
+        grey = 8;
+        cfg.format = GFX_8BIT;
+        cfg.dots = false;              /* the view draws its own */
+        if (!cfg.scale) cfg.scale = w > 500 ? 1 : 2;
+    }
+    g_on_screen = g_shell || lcd.cols;
     cfg.grey = (uint8_t)grey;
     if (g_shell) {
         const char *k_shell = "../05_shell/dist/shell/release/shell.elf";
@@ -220,7 +255,7 @@ int main(int argc, char **argv) {
         if (!width) { width = 320; height = 240; cfg.format = GFX_8BIT; }
         if (!cfg.scale) cfg.scale = 3;
     }
-    if (!elf_path) elf_path = "dist/demo/debug/demo.elf";
+    if (!elf_path) elf_path = lcd.cols ? "dist/lcd/debug/lcd.elf" : "dist/demo/debug/demo.elf";
     if (!width && !height) { width = 128; height = 64; }
     if (!cfg.scale) cfg.scale = 5;
     if (!width || !height || width > 1024 || height > 1024 || buffers < 1 || buffers > 2) {
@@ -268,11 +303,17 @@ int main(int argc, char **argv) {
     g_display.surface.glyphs = &g_glyphs;
 
     /* The console on it. */
-    int cols, rows;
-    vm_host_term_fit(&info, 1, &cols, &rows);
+    int cols = lcd.cols, rows = lcd.rows;
+    if (!lcd.cols) vm_host_term_fit(&info, 1, &cols, &rows);
+    else if (!text_lcd_view_init(&g_lcd_view, &lcd, &g_display, scale_dot) ||
+             !text_lcd_init(&g_lcd, &lcd, &text_lcd_view, &g_lcd_view)) {
+        fprintf(stderr, "host: no LCD like that\n");
+        return 1;
+    }
     if (!term_init(&g_term, cols ? cols : 1, rows ? rows : 1, HISTORY, g_cells,
                    sizeof g_cells / sizeof g_cells[0]) ||
-        !vm_host_term_init(&g_console, &g_term, &g_display, &g_input, 1)) {
+        !(lcd.cols ? vm_host_term_init_text(&g_console, &g_term, &g_lcd, &g_input)
+                   : vm_host_term_init(&g_console, &g_term, &g_display, &g_input, 1))) {
         fprintf(stderr, "host: the screen is too small for a character\n");
         return 1;
     }
@@ -288,12 +329,13 @@ int main(int argc, char **argv) {
     if (!vm_system_init(&g_sys, &vm) || !vm_host_install_stdio(&g_sys) ||
         !vm_host_install_platform(&g_sys, &platform) ||
         !vm_host_install_fs(&g_sys) || !vm_host_install_tui(&g_sys) ||
-        !vm_host_install_gfx(&g_sys, &g_display) || !vm_host_install_input(&g_sys, &g_input) ||
+        !vm_host_install_gfx(&g_sys, lcd.cols ? NULL : &g_display) ||
+        !vm_host_install_text_lcd(&g_sys, lcd.cols ? &g_lcd : NULL) || !vm_host_install_input(&g_sys, &g_input) ||
         !disk_init()) {
         fprintf(stderr, "host: the VM system didn't start\n");
         return 1;
     }
-    if (g_shell) vm_host_set_transport(&g_console.transport);
+    if (g_on_screen) vm_host_set_transport(&g_console.transport);
     if (files && !vm_host_fs_mount_host("host", files, false))
         fprintf(stderr, "host: can't open the folder %s: no /host\n", files);
     VmLoadVmResult lr = vm_system_load_vm(&g_sys, elf, elf_size, 64 * 1024,

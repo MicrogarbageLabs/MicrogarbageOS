@@ -375,3 +375,89 @@ LinkViewResult link_view_packet(LinkView *v, uint8_t type, const uint8_t *data, 
         return LINK_VIEW_OK;
     }
 }
+
+/* ---- a character LCD ---- */
+
+bool link_hello_text(const LinkHello *h, TextLcdInfo *info) {
+    if (h->format != LINK_TEXT || !h->width) return false;
+    *info = (TextLcdInfo){
+        .cols = h->width > 255 ? 255 : (uint8_t)h->width, .rows = h->height > 255 ? 255 : (uint8_t)h->height,
+        .cell_w = 5, .cell_h = 8, .glyphs = h->grey,
+        .flags = TEXT_LCD_LINE | TEXT_LCD_BLOCK | TEXT_LCD_LIGHT,
+    };
+    return true;
+}
+
+bool link_read_text_welcome(const uint8_t *data, unsigned n, TextLcdInfo *info) {
+    if (n != sizeof *info) return false;
+    memcpy(info, data, sizeof *info);
+    return true;
+}
+
+void text_lcd_link_init(TextLcdLink *l, const TextLcdInfo *info, uint32_t (*room)(void *ctx),
+                        void (*write)(void *ctx, const uint8_t *data, uint32_t bytes), void *ctx) {
+    *l = (TextLcdLink){ .room = room, .write = write, .ctx = ctx, .info = *info, .welcome = true };
+}
+
+void text_lcd_link_ended(TextLcdLink *l) { l->ended = true; }
+
+/* All of a packet or none of it: they're short. */
+static bool send(TextLcdLink *l, uint8_t type, const uint8_t *data, unsigned n) {
+    uint8_t packet[LINK_HEADER + 2 + TEXT_LCD_COLS];
+    if (l->welcome && type != LINK_TEXT_WELCOME) {
+        uint8_t info[sizeof l->info];
+        memcpy(info, &l->info, sizeof info);
+        if (!send(l, LINK_TEXT_WELCOME, info, sizeof info)) return false;
+        l->welcome = false;
+    }
+    if (l->room(l->ctx) < LINK_HEADER + n) return false;
+    l->write(l->ctx, packet, link_packet(packet, type, data, n));
+    return true;
+}
+
+static unsigned link_text(void *ctx, unsigned col, unsigned row, const uint8_t *text, unsigned n) {
+    uint8_t data[2 + TEXT_LCD_COLS] = { (uint8_t)col, (uint8_t)row };
+    memcpy(data + 2, text, n);
+    return send(ctx, LINK_TEXT_LINE, data, 2 + n) ? n : 0;
+}
+
+static bool link_glyph(void *ctx, unsigned n, const uint8_t *rows) {
+    TextLcdLink *l = ctx;
+    uint8_t data[1 + TEXT_LCD_CELL_H] = { (uint8_t)n };
+    memcpy(data + 1, rows, l->info.cell_h);
+    return send(l, LINK_TEXT_GLYPH, data, 1u + l->info.cell_h);
+}
+
+static bool link_control(void *ctx, unsigned col, unsigned row, TextLcdCursor cursor, bool light) {
+    const uint8_t data[4] = { (uint8_t)col, (uint8_t)row, (uint8_t)cursor, light };
+    return send(ctx, LINK_TEXT_CURSOR, data, sizeof data);
+}
+
+static bool link_show(void *ctx) { return send(ctx, LINK_SHOW, NULL, 0); }
+
+const TextLcdBackend text_lcd_link = { link_text, link_glyph, link_control, link_show };
+
+bool text_lcd_link_poll(TextLcdLink *l, TextLcd *lcd) {
+    if (text_lcd_poll(lcd)) return true;
+    if (l->ended && !send(l, LINK_ENDED, NULL, 0)) return true;
+    l->ended = false;
+    return false;
+}
+
+LinkViewResult link_text_packet(TextLcd *lcd, uint8_t type, const uint8_t *data, unsigned n) {
+    switch (type) {
+    case LINK_TEXT_LINE:
+        return n > 2 && text_lcd_write(lcd, data[0], data[1], data + 2, n - 2) == n - 2 ? LINK_VIEW_OK : LINK_VIEW_BAD;
+    case LINK_TEXT_GLYPH:
+        return n == 1u + lcd->info.cell_h && text_lcd_glyph(lcd, data[0], data + 1) ? LINK_VIEW_OK : LINK_VIEW_BAD;
+    case LINK_TEXT_CURSOR:
+        if (n != 4 || data[2] > TEXT_LCD_CURSOR_BLOCK) return LINK_VIEW_BAD;
+        text_lcd_cursor(lcd, data[0], data[1], (TextLcdCursor)data[2]);
+        text_lcd_light(lcd, data[3] != 0);
+        return LINK_VIEW_OK;
+    case LINK_SHOW:
+        return text_lcd_poll(lcd) ? LINK_VIEW_BUSY : LINK_VIEW_OK;
+    default:
+        return LINK_VIEW_OK;
+    }
+}

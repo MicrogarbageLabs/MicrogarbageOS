@@ -19,6 +19,10 @@
  *  All from the thread that runs the VMs. Install vm_host_gfx and
  *  vm_host_input with the same display and input.
  *
+ *  Or to a character LCD (gfx/text_lcd.h), with vm_host_text_lcd
+ *  installed: vm_host_term_init_text instead, and a Term of its
+ *  columns and rows. So printf is all a program needs to show a line.
+ *
  *  Public domain (CC0). No warranty.
  * ============================================================ */
 
@@ -26,6 +30,7 @@
 #define VM_HOST_TERM_H
 
 #include "gfx/display.h"
+#include "gfx/text_lcd.h"
 #include "input/input.h"
 #include "term/term.h"
 #include "vm/vm_host_transport.h"
@@ -44,7 +49,8 @@
 typedef struct {
     VmHostTransport transport;
     Term    *term;
-    Display *display;
+    Display *display;            /* NULL: it's on `lcd` */
+    TextLcd *lcd;
     Input   *input;
     int      x, y, scale;        /* where the grid is */
     bool     away;               /* a guest has, or had, the display */
@@ -56,6 +62,9 @@ typedef struct {
 /* The terminal, already set up, goes in the middle of the display. False if it
  * doesn't fit. */
 bool vm_host_term_init(VmHostTerm *c, Term *term, Display *display, Input *input, int scale);
+
+/* The same on a character LCD. The terminal is no bigger than it. */
+bool vm_host_term_init_text(VmHostTerm *c, Term *term, TextLcd *lcd, Input *input);
 
 /* How many characters fit. */
 void vm_host_term_fit(const DisplayInfo *info, int scale, int *cols, int *rows);

@@ -332,7 +332,18 @@
 #define SYS_GFX_DRAW           1282  /* (list, bytes) → bytes drawn (send the rest) or -errno */
 #define SYS_GFX_PRESENT        1283  /* (flags) → 0 or -errno                         */
 #define SYS_GFX_PALETTE        1284  /* (rgb[], first, count) → 0; at the next present */
-/* 1285..1295 reserved for the display */
+
+/* A character LCD (gfx/text_lcd_info.h), vm/vm_host_text_lcd.h. Anyone may
+ * ask what it can do; one VM at a time has it. Nothing here waits for the
+ * display. -EBUSY and -ENODEV as above. */
+#define SYS_LCD_INFO           1285  /* (TextLcdInfo *) → 0 or -errno                 */
+#define SYS_LCD_OPEN           1286  /* () → 0 or -errno; blank, lit, no cursor       */
+#define SYS_LCD_CLOSE          1287  /* () → 0; the last text stays up                */
+#define SYS_LCD_WRITE          1288  /* (col, row, text, n) → how many are on the display */
+#define SYS_LCD_GLYPH          1289  /* (n, rows[cell_h]) → 0; -EINVAL: it has no nth  */
+#define SYS_LCD_CURSOR         1290  /* (col, row, TextLcdCursor) → 0                  */
+#define SYS_LCD_LIGHT          1291  /* (on) → 0                                       */
+/* 1292..1295 reserved for the display */
 
 /* --- Input (1296..1311), vm/vm_host_input.h ---
  *

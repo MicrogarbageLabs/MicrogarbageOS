@@ -6,6 +6,7 @@
 #include "vm/vm_host_term.h"
 #include "vm/vm_host_gfx.h"
 #include "vm/vm_host_input.h"
+#include "vm/vm_host_text_lcd.h"
 
 #include <string.h>
 
@@ -51,23 +52,35 @@ void vm_host_term_fit(const DisplayInfo *info, int scale, int *cols, int *rows) 
     *rows = info->height / (TERM_CELL_H * scale);
 }
 
+static void console(VmHostTerm *c, Term *term, Input *input) {
+    c->term = term;
+    c->input = input;
+    c->away = true;                       /* as if a guest had just given it back */
+    c->transport = (VmHostTransport){
+        .read_nonblock = con_read, .write = con_write, .flush = con_flush,
+        .set_raw = con_set_raw, .is_terminal = true, .ctx = c, .size = con_size,
+    };
+}
+
 bool vm_host_term_init(VmHostTerm *c, Term *term, Display *display, Input *input, int scale) {
     int cols, rows;
     memset(c, 0, sizeof *c);
     if (scale < 1) scale = 1;
     vm_host_term_fit(&display->info, scale, &cols, &rows);
     if (term->cols > cols || term->rows > rows) return false;
-    c->term = term;
+    console(c, term, input);
     c->display = display;
-    c->input = input;
     c->scale = scale;
     c->x = (display->info.width - term->cols * TERM_CELL_W * scale) / 2;
     c->y = (display->info.height - term->rows * TERM_CELL_H * scale) / 2;
-    c->away = true;                       /* as if a guest had just given it back */
-    c->transport = (VmHostTransport){
-        .read_nonblock = con_read, .write = con_write, .flush = con_flush,
-        .set_raw = con_set_raw, .is_terminal = true, .ctx = c, .size = con_size,
-    };
+    return true;
+}
+
+bool vm_host_term_init_text(VmHostTerm *c, Term *term, TextLcd *lcd, Input *input) {
+    memset(c, 0, sizeof *c);
+    if (term->cols > lcd->info.cols || term->rows > lcd->info.rows) return false;
+    console(c, term, input);
+    c->lcd = lcd;
     return true;
 }
 
@@ -94,8 +107,44 @@ static void read_keys(VmHostTerm *c) {
     while (input_read(c->input, &e)) (void)term_key(c->term, &e);
 }
 
+/* Characters go to characters: the terminal's own signs (boxes, blocks) have
+ * none there, and the display shows its '?'. */
+static bool poll_text(VmHostTerm *c, uint32_t now_ms) {
+    Term *t = c->term;
+    bool  waits = false;
+    if (vm_host_text_lcd_in_use()) {
+        c->away = true;
+        return text_lcd_poll(c->lcd);
+    }
+    if (c->away) {
+        text_lcd_reset(c->lcd);
+        c->away = false;
+        t->changed = true;
+        c->last = now_ms - VM_TERM_HOLD_MS;
+    }
+    if (t->changed) {
+        waits = now_ms - c->last < (t->hold ? VM_TERM_HOLD_MS : VM_TERM_FRAME_MS);
+        if (!waits) {
+            TextLcdCursor cursor = TEXT_LCD_NO_CURSOR;
+            int at_row = 0, at_col = 0;
+            for (int row = 0; row < t->rows; row++)
+                for (int col = 0; col < t->cols; col++) {
+                    TermCell cell = term_cell(t, row, col);
+                    uint8_t  ch = cell.ch < 0x80 ? cell.ch : '?';
+                    (void)text_lcd_write(c->lcd, (unsigned)col, (unsigned)row, &ch, 1);
+                    if (cell.attrs & TERM_CURSOR) { cursor = TEXT_LCD_CURSOR_LINE; at_row = row; at_col = col; }
+                }
+            text_lcd_cursor(c->lcd, (unsigned)at_col, (unsigned)at_row, cursor);
+            t->changed = t->whole = false;
+            c->last = now_ms;
+        }
+    }
+    return text_lcd_poll(c->lcd) || waits;
+}
+
 static bool poll(VmHostTerm *c, uint32_t now_ms) {
     read_keys(c);
+    if (c->lcd) return poll_text(c, now_ms);
     if (vm_host_gfx_in_use()) {
         c->away = true;
         c->drawn = false;

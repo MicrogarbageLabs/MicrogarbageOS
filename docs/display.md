@@ -288,6 +288,11 @@ that makes its 5 V supply.
 
 Check these against the datasheet when the driver is written.
 
+### Character LCDs
+
+Displays that show characters and not pixels, such as a 16x2, have an
+interface of their own: [text-lcd.md](text-lcd.md).
+
 ## Syscalls
 
 Numbers start at 1280. (1180 to 1279 are retired and must keep failing.)

@@ -45,6 +45,19 @@ with the USB keyboard. `/host` has the programs: try `/host/snake.elf`, or
 folder's `demo.c`, `keys.c` and `panel.c`. Shift+Page Up looks back; Ctrl+Alt+Backspace ends a program.
 Any other `--size` works, from about 128x64. See `docs/terminal.md`.
 
+## A character LCD
+
+```
+./dist/host/debug/display --lcd=16x2
+./dist/host/debug/display --lcd=20x4,0
+./dist/host/debug/display --lcd=20x4 --shell
+```
+
+A display of lines of characters instead of pixels, drawn as one looks. `lcd.c`
+is a level meter that asks what the display can do and fits itself to it: the
+second has no characters that programs can redraw, so its bar is made of `#`.
+With `--shell`, whatever a program prints is on it. See `docs/text-lcd.md`.
+
 ## A window for a board
 
 A board with no screen or keyboard can have a window on a PC as both, over its
@@ -57,6 +70,7 @@ firmware for it.
 | Option | |
 |---|---|
 | `--size=WxH`, `--color` | the screen; 128x64 and 1-bit unless given |
+| `--lcd=CxR`, `--lcd=CxR,N` | a character LCD of C columns and R rows, N of its characters (8) for programs to draw |
 | `--grey=BITS` | shades of grey instead: 2 bits is 4 shades, 4 is 16. Lines, curves and letters get smooth edges |
 | `--scale=N`, `--no-dots` | window pixels a dot, and the gap between them |
 | `--buffers=1` | one buffer instead of two |

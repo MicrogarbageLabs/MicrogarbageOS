@@ -159,6 +159,7 @@ A port provides:
 |---|---|
 | `host_platform.h` | a millisecond tick, a wall clock, sleep, and stop requests (`src/host/platform_stub.c` is the template to copy, with weak defaults) |
 | `VmHostTransport` | the console: non-blocking read, write, flush, raw mode |
+| `DisplayBackend`, `TextLcdBackend` | the screen, if there is one: [pixels](../display.md) or [characters](../text-lcd.md), and what it can do |
 | `ChannelTransport` | notify and wait, for the service channels (threads on the PC; a hardware semaphore to the M4 is planned) |
 | lockers | `VmMailboxLocker` and `SlabLocker`, needed only under the preemptive scheduler |
 | hooks | the trap and idle handlers, the TUI's output, and `vm_jit_set_code_buffer` for executable RAM |

@@ -5,6 +5,7 @@
 #   host-headless      the same drawn off screen, for --shot with no desktop
 #   demo               demo.elf, the program it runs: things that move
 #   keys               keys.elf: type on it, with a USB keyboard
+#   lcd                lcd.elf: a level meter for a character LCD (host --lcd=16x2)
 #   menu               menu.elf: a settings menu with text fields (hxuui)
 #   panel              panel.elf: buttons, sliders, lists and windows (hxuui)
 #
@@ -25,7 +26,7 @@ exclude = deps/
 
 [target host]
 main    = host.c
-exclude = demo.c keys.c menu.c panel.c
+exclude = demo.c keys.c lcd.c menu.c panel.c
 incdir  = deps/hxui-linux-x86_64/include
 ldflags = -L../../lib/linux-x86_64 -L../../dist/linux/release deps/hxui-linux-x86_64/libhxui-x11.a
 libs    = microgarbage dl pthread m
@@ -34,7 +35,7 @@ args    = dist/demo/debug/demo.elf
 [target host-headless]
 name    = display-headless
 main    = host.c
-exclude = demo.c keys.c menu.c panel.c
+exclude = demo.c keys.c lcd.c menu.c panel.c
 incdir  = deps/hxui-linux-x86_64/include
 ldflags = -L../../lib/linux-x86_64 -L../../dist/linux/release deps/hxui-linux-x86_64/libhxui-headless.a
 libs    = microgarbage dl pthread m
@@ -42,7 +43,7 @@ args    = --frames=60 --shot=shot.ppm dist/demo/debug/demo.elf
 
 [target host-windows]
 main    = host.c
-exclude = demo.c keys.c menu.c panel.c
+exclude = demo.c keys.c lcd.c menu.c panel.c
 cc      = x86_64-w64-mingw32-gcc
 defines = __USE_MINGW_ANSI_STDIO=1
 incdir  = deps/hxui-windows-x86_64/include
@@ -53,7 +54,7 @@ args    = dist/demo/debug/demo.elf
 [target demo]
 name    = demo.elf
 main    = demo.c
-exclude = host.c display_hxui.c keys.c menu.c panel.c pretend_keyboard.c
+exclude = host.c display_hxui.c keys.c lcd.c menu.c panel.c pretend_keyboard.c
 source  = ../common/guest/vm_runtime.c ../common/guest/gfx.c
 incdir  = ../common/guest ../common/guest/include
 cc      = clang
@@ -64,8 +65,19 @@ ldflags = --target=riscv32-unknown-elf -nostdlib -fuse-ld=lld -Wl,--gc-sections 
 [target keys]
 name    = keys.elf
 main    = keys.c
-exclude = host.c display_hxui.c demo.c menu.c panel.c pretend_keyboard.c
+exclude = host.c display_hxui.c demo.c lcd.c menu.c panel.c pretend_keyboard.c
 source  = ../common/guest/vm_runtime.c ../common/guest/gfx.c ../common/guest/input.c
+incdir  = ../common/guest ../common/guest/include
+cc      = clang
+std.c   = gnu11                       # asm() in the syscall wrappers
+cflags  = --target=riscv32-unknown-elf -march=rv32imc -mabi=ilp32 -ffreestanding -ffunction-sections -fdata-sections
+ldflags = --target=riscv32-unknown-elf -nostdlib -fuse-ld=lld -Wl,--gc-sections -Wl,-T,../common/guest.ld
+
+[target lcd]
+name    = lcd.elf
+main    = lcd.c
+exclude = host.c display_hxui.c demo.c keys.c menu.c panel.c pretend_keyboard.c
+source  = ../common/guest/vm_runtime.c ../common/guest/text_lcd.c ../common/guest/input.c
 incdir  = ../common/guest ../common/guest/include
 cc      = clang
 std.c   = gnu11                       # asm() in the syscall wrappers
@@ -75,7 +87,7 @@ ldflags = --target=riscv32-unknown-elf -nostdlib -fuse-ld=lld -Wl,--gc-sections 
 [target menu]
 name    = menu.elf
 main    = menu.c
-exclude = host.c display_hxui.c demo.c keys.c panel.c pretend_keyboard.c
+exclude = host.c display_hxui.c demo.c lcd.c keys.c panel.c pretend_keyboard.c
 source  = ../common/guest/vm_runtime.c ../common/guest/gfx.c ../common/guest/input.c ../common/guest/hxuu_guest.c ../common/deps/hxuui/src/gui.c
 incdir  = ../common/guest ../common/guest/include ../common/deps/hxuui/include
 cc      = clang
@@ -86,7 +98,7 @@ ldflags = --target=riscv32-unknown-elf -nostdlib -fuse-ld=lld -Wl,--gc-sections 
 [target panel]
 name    = panel.elf
 main    = panel.c
-exclude = host.c display_hxui.c demo.c keys.c menu.c pretend_keyboard.c
+exclude = host.c display_hxui.c demo.c lcd.c keys.c menu.c pretend_keyboard.c
 source  = ../common/guest/vm_runtime.c ../common/guest/gfx.c ../common/guest/input.c ../common/guest/hxuu_guest.c ../common/deps/hxuui/src/gui.c
 incdir  = ../common/guest ../common/guest/include ../common/deps/hxuui/include
 cc      = clang

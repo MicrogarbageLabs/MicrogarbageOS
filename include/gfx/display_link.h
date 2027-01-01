@@ -38,6 +38,15 @@
  *      F  the frame is whole: show it
  *      X  the program ended
  *
+ *  A character LCD (gfx/text_lcd.h) goes over it too. The hello asks for one
+ *  with the format LINK_TEXT: columns and rows for a width and height, and
+ *  for grey how many characters programs can draw. Or its width is 0, and the
+ *  device has one. Then from the device, after which F, E and X as above:
+ *      T  welcome: a TextLcdInfo
+ *      L  text: column, row, then the characters
+ *      G  a character of the program's own: which, then its rows
+ *      U  the cursor's column, row and kind (TextLcdCursor), then 1 for light
+ *
  *  Pixels are compressed as PackBits does it: an operation of 0 to 127
  *  is that many bytes and one more, as they are; 129 to 255, the next
  *  byte 257 less that many times; and 128 at the start of a row, the
@@ -52,6 +61,7 @@
 #define GFX_DISPLAY_LINK_H
 
 #include "gfx/display.h"
+#include "gfx/text_lcd.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -62,8 +72,10 @@
 enum {
     LINK_QUERY = 'Q', LINK_HELLO = 'H', LINK_KEY = 'K', LINK_PLUG = 'P',
     LINK_PORT = 'I', LINK_WELCOME = 'W', LINK_ERROR = 'E', LINK_COLOURS = 'C', LINK_RECT = 'R',
-    LINK_PIXELS = 'D', LINK_SHOW = 'F', LINK_ENDED = 'X'
+    LINK_PIXELS = 'D', LINK_SHOW = 'F', LINK_ENDED = 'X',
+    LINK_TEXT_WELCOME = 'T', LINK_TEXT_LINE = 'L', LINK_TEXT_GLYPH = 'G', LINK_TEXT_CURSOR = 'U'
 };
+#define LINK_TEXT 'T'                    /* a hello's format: a character LCD */
 
 /* What the PC asks for. A width of 0: the screen the device has, or stands in
  * for, which its welcome then tells. */
@@ -112,6 +124,8 @@ bool link_read_hello(const uint8_t *data, unsigned n, LinkHello *hello);
 bool link_read_port(const uint8_t *data, unsigned n, LinkPort *port);
 /* A welcome's: width, height, format and grey, the rest left alone. */
 bool link_read_welcome(const uint8_t *data, unsigned n, DisplayInfo *info);
+/* A text welcome's. text_lcd_init says whether it makes sense. */
+bool link_read_text_welcome(const uint8_t *data, unsigned n, TextLcdInfo *info);
 
 /* ---- a hello or a query, among what's typed on a terminal ---- */
 
@@ -181,5 +195,31 @@ typedef enum {
 void link_view_init(LinkView *v, Display *display);
 /* A C, R, D or F packet; any other does nothing. */
 LinkViewResult link_view_packet(LinkView *v, uint8_t type, const uint8_t *data, unsigned n);
+
+/* ---- a character LCD ---- */
+
+typedef struct {
+    uint32_t (*room)(void *ctx);         /* as a DisplayLink's; a buffer of 100 bytes or more */
+    void     (*write)(void *ctx, const uint8_t *data, uint32_t bytes);
+    void      *ctx;
+    TextLcdInfo info;
+    bool        welcome, ended;          /* still to be said */
+} TextLcdLink;
+
+/* What a hello asks for. False: it asks for no character LCD. */
+bool link_hello_text(const LinkHello *hello, TextLcdInfo *info);
+
+void text_lcd_link_init(TextLcdLink *l, const TextLcdInfo *info,
+                        uint32_t (*room)(void *ctx),
+                        void (*write)(void *ctx, const uint8_t *data, uint32_t bytes), void *ctx);
+extern const TextLcdBackend text_lcd_link;       /* ctx: a TextLcdLink */
+/* Says, after what `lcd` has still to show, that the program ended. */
+void text_lcd_link_ended(TextLcdLink *l);
+/* text_lcd_poll, and what there is to say besides. Never waits. */
+bool text_lcd_link_poll(TextLcdLink *l, TextLcd *lcd);
+
+/* The PC's end: an L, G, U or F packet, for a TextLcd of the welcome's info;
+ * any other does nothing. */
+LinkViewResult link_text_packet(TextLcd *lcd, uint8_t type, const uint8_t *data, unsigned n);
 
 #endif /* GFX_DISPLAY_LINK_H */
