@@ -226,7 +226,7 @@ const char *vmhost_start(PortId port, const char *name) {
     g = find(name, guest_drawers, guest_drawer_count);
     if (!g) return "no such guest";
     return port == PORT_SCREEN && lcdlink_on() ? load(port, g)
-         : "it draws on a screen: run it from the PC's viewer (examples/09_display)";
+         : "it draws on a screen: run it from mgLCD on the PC";
 }
 
 void vmhost_set_console(PortId port, VmHostTransport *t) { g_port[port].other = t; }

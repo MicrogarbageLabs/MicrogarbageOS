@@ -47,17 +47,10 @@ Any other `--size` works, from about 128x64. See `docs/terminal.md`.
 
 ## A window for a board
 
-A board with no screen or keyboard can have this window as both, over its USB
-serial port (`viewer.c`):
-
-```
-hxide build release -t viewer        # viewer-windows for viewer.exe
-./dist/viewer/release/viewer --size=320x240 --color demo
-```
-
-The program is one that's on the board, by name. `../../boards/nucleo-h745`
-has the firmware for it, and says what it can run. The options are the
-host's, where they make sense, and `--port=`.
+A board with no screen or keyboard can have a window on a PC as both, over its
+USB serial port. That's [mgLCD](https://github.com/MicrogarbageLabs/mgLCD), a project of
+its own. These programs run there too: `../../boards/nucleo-h745` has the
+firmware for it.
 
 ## The host's options
 

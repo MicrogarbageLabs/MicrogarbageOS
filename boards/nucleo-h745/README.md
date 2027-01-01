@@ -118,25 +118,25 @@ The long ones are blocks being translated, which isn't interrupted by
 another task (interrupts are still served at once).
 
 **A screen and a keyboard over USB:** the board has neither, but CN13's
-first port can be both. The viewer in `examples/09_display` opens the port instead of a
-terminal, and shows a program's picture in a window on the PC; what's
-typed there is the program's keyboard. The board needs no LCD and no USB
-host:
+first port can be both. [mgLCD](https://github.com/MicrogarbageLabs/mgLCD) opens
+the port instead of a terminal, and shows a program's picture in a window on
+the PC; what's typed there is the program's keyboard. The board needs no LCD
+and no USB host:
 
 ```sh
-cd examples/09_display && hxide build release -t viewer      # once; it needs the library and ./get-hxui.sh
-dist/viewer/release/viewer                                   # menu.elf, on 128x64 in black and white
-dist/viewer/release/viewer --size=320x240 --grey=4 panel
-dist/viewer/release/viewer shell                             # the OS shell on a 320x240 colour screen
+mglcd                                                # pick the port, and press Open
+mglcd --connect panel                                # or the first board's, at once
+mglcd --connect --size=128x64 menu                   # as a smaller screen, in black and white
+mglcd --connect shell                                # the OS shell on the screen
 ```
 
-Its programs are menu, panel, demo and keys, which draw, and everything
-in `/host`, on a terminal drawn on the screen. `--port=/dev/ttyACM0`, or
-`--port=COM5` on Windows (`-t viewer-windows`), says which port; Linux
-finds it (the others stay terminals: there is memory for one screen). A terminal gets the shell as before: the viewer begins with a
+The board says what LCD it has, 320x240 in colour (`k_lcd` in
+`cm7/lcdlink.c`), unless it's asked for another size. Its programs are menu,
+panel, demo and keys, which draw, and everything in `/host`, on a terminal
+drawn on the screen. The other ports stay terminals: there is memory for one
+screen. A terminal gets the shell as before: mgLCD begins with a
 hello, and only then does the port change (`cm7/lcdlink.c`; the bytes are
-in `include/gfx/display_link.h`). mgLCD, a project of its own, is the same
-with a list to pick the port from. **What was running on that port ends** when
+in `include/gfx/display_link.h`). **What was running on that port ends** when
 the viewer connects, and the viewer's program when its window closes. The
 other ports' shells carry on through both.
 

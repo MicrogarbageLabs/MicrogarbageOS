@@ -3,7 +3,7 @@
  *  keyboard. There is memory for one screen, so the others stay terminals.
  *
  *  A terminal that opens the port gets the shell. The PC's viewer
- *  (examples/09_display, viewer) opens it and says hello
+ *  (mgLCD) opens it and says hello
  *  (gfx/display_link.h; listen.h hears it): what was running stops, and the port carries a
  *  picture one way and keys the other, with the program the viewer
  *  asked for on them, until it's closed. A guest that opens the display

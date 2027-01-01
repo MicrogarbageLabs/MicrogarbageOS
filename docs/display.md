@@ -227,8 +227,8 @@ reads them has no path to it.
    each, so this one rearranges the pixels: a check that the HAL isn't
    shaped around one panel.
 7. **A PC, over a serial port** (`gfx/display_link.h`): the changed
-   rectangles, compressed, as packets; a viewer on the PC draws them in the
-   window above and sends its keys back. For a board with no screen yet: the
+   rectangles, compressed, as packets; [mgLCD](https://github.com/MicrogarbageLabs/mgLCD)
+   draws them in a window on the PC and sends its keys back. For a board with no screen yet: the
    Nucleo's USB port does it.
 
 ### The first panel: Waveshare's 2inch LCD Module

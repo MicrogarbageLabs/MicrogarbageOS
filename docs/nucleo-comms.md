@@ -9,7 +9,7 @@ hardware and how to use it are in the
 [board's README](../boards/nucleo-h745/README.md).
 
 ```
- PC       terminal, or the viewer                       terminal
+ PC       terminal, or the viewer (mgLCD)               terminal
               |  CN13 (USB): usb1 to usb4                   |  CN1 (ST-LINK): uart
  -------------+---------------------------------------------+-------------
  drivers   usb_cdc.c                                     board.c
