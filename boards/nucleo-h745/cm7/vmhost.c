@@ -220,8 +220,13 @@ static const Guest *find(const char *name, const Guest *in, unsigned count) {
 const char *vmhost_start(PortId port, const char *name) {
     if (!g_ready) return "the VM system isn't running";
     if (g_port[port].busy) return "a guest is running there already";
+    char made_for_it[40];
+    const Guest *g = NULL;
+    if (port == PORT_SCREEN && lcdlink_text() && text_lcd_program(made_for_it, sizeof made_for_it, name) &&
+        ((g = find(made_for_it, guest_drawers, guest_drawer_count)) ||
+         (g = find(made_for_it, guest_apps, guest_app_count)))) return load(port, g);
     if (!strcmp(name, guest_os_shell.name)) return load(port, &guest_os_shell);
-    const Guest *g = find(name, guest_apps, guest_app_count);
+    g = find(name, guest_apps, guest_app_count);
     if (g) return load(port, g);
     g = find(name, guest_drawers, guest_drawer_count);
     if (!g) return "no such guest";

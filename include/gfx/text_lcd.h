@@ -77,6 +77,14 @@ void text_lcd_light(TextLcd *l, bool on);
 /* Hands over what changed. True while there's more: the backend was busy. */
 bool text_lcd_poll(TextLcd *l);
 
+/* ---- programs made for one ---- */
+
+/* The file of a program's version for character LCDs: NAME-lcd.elf for NAME or
+ * NAME.elf, in the same folder. A host with such a display looks for that one
+ * first, and runs the other if there's none. False: it's that version already,
+ * there is no name, or `out` is too small. */
+bool text_lcd_program(char *out, unsigned size, const char *name);
+
 /* ---- a backend that draws one on a display with pixels ---- */
 
 /* As a real one looks, each dot `dot` pixels wide with a gap after it (none at

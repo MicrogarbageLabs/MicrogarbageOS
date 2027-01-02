@@ -5,7 +5,7 @@
  *
  *  Build them first, in release: (cd ../../examples/05_shell &&
  *  hxide build release -t shell) and (cd host_files_src && hxide build
- *  release --all-targets), and 09_display's menu, panel, demo, keys and lcd. The compiler doesn't track .incbin files, so
+ *  release --all-targets), and 09_display's menu, panel, demo, keys, lcd and menu-lcd. The compiler doesn't track .incbin files, so
  *  touch this file after rebuilding them.
  *  Public domain (CC0). No warranty.
  * ============================================================ */
@@ -46,6 +46,7 @@ GUEST(guest_panel_elf, DISPLAY "panel/release/panel.elf");
 GUEST(guest_demo_elf,  DISPLAY "demo/release/demo.elf");
 GUEST(guest_keys_elf,  DISPLAY "keys/release/keys.elf");
 GUEST(guest_lcd_elf,   DISPLAY "lcd/release/lcd.elf");
+GUEST(guest_menu_lcd_elf, DISPLAY "menu-lcd/release/menu-lcd.elf");
 
 #define ENTRY(name, sym) { name, sym, sym##_end }
 
@@ -60,6 +61,7 @@ const Guest guest_drawers[] = {
     ENTRY("demo.elf",  guest_demo_elf),
     ENTRY("keys.elf",  guest_keys_elf),
     ENTRY("lcd.elf",   guest_lcd_elf),     /* on a character LCD, that one */
+    ENTRY("menu-lcd.elf", guest_menu_lcd_elf),     /* and there this is "menu" */
 };
 const unsigned guest_drawer_count = sizeof guest_drawers / sizeof guest_drawers[0];
 

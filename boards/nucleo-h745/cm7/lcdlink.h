@@ -20,6 +20,8 @@
 
 /* The port is a screen now. */
 bool lcdlink_on(void);
+/* And a character LCD: programs made for one (NAME-lcd.elf) go first. */
+bool lcdlink_text(void);
 
 /* The main loop's turn: takes in what the PC sent, draws the terminal and
  * sends the picture. True if it did anything. Never waits. */

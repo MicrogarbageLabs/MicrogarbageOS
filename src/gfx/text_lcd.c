@@ -117,6 +117,19 @@ bool text_lcd_poll(TextLcd *l) {
     return false;
 }
 
+/* ---- programs made for one ---- */
+
+bool text_lcd_program(char *out, unsigned size, const char *name) {
+    static const char k_lcd[] = "-lcd", k_elf[] = ".elf";
+    size_t n = strlen(name);
+    if (n >= 4 && !memcmp(name + n - 4, k_elf, 4)) n -= 4;
+    if (!n || name[n - 1] == '/' || (n >= 4 && !memcmp(name + n - 4, k_lcd, 4)) ||
+        n + sizeof "-lcd.elf" > size) return false;
+    memcpy(out, name, n);
+    memcpy(out + n, "-lcd.elf", sizeof "-lcd.elf");
+    return true;
+}
+
 /* ---- drawn on a display with pixels ---- */
 
 enum { MARGIN = 3 };                       /* dots */

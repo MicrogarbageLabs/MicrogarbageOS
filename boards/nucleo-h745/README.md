@@ -141,8 +141,9 @@ the viewer connects, and the viewer's program when its window closes. The
 other ports' shells carry on through both.
 
 mgLCD can also ask for a character LCD, such as a 16x2
-([docs/text-lcd.md](../../docs/text-lcd.md)). `lcd` is the program for one, and
-what any other prints is on it too. If the board is to say that it has one
+([docs/text-lcd.md](../../docs/text-lcd.md)). There, `menu` is
+`menu-lcd.elf`, a settings menu made for them, and it's what one starts with;
+`lcd` is a level meter, and what any other program prints is on it too. If the board is to say that it has one
 itself, give `k_text_lcd` in `cm7/lcdlink.c` its columns and rows.
 
 The screen is up to 320x240 in 8 bits (colour or grey), or some 640x480

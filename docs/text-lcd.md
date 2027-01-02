@@ -44,6 +44,21 @@ to show instead, for a display that can't draw it.
 
 [lcd.c](../examples/09_display/lcd.c) is an example that fits itself to any size.
 
+## A program's own version for these
+
+A program that draws pixels can't run on a character LCD, so it can have a second
+version for them. That one is called `NAME-lcd.elf`, and goes beside `NAME.elf`.
+**On a character LCD, a host that's asked for `NAME` runs `NAME-lcd.elf` if it's
+there**, and `NAME.elf` if not. On any other screen it's `NAME.elf`.
+
+`menu` is one: [menu-lcd.c](../examples/09_display/menu-lcd.c) is a settings menu
+for these displays, worked with the arrows and Enter, and it's what a character
+LCD starts with. To have your own program there instead, call it `menu-lcd.elf`.
+
+The name comes from `text_lcd_program` (`gfx/text_lcd.h`), which a host calls
+before it loads a program: on the Nucleo in `vmhost_start`, on the PC in
+`examples/09_display`'s host. The shell doesn't: it runs the file it's told to.
+
 ## Bringing your own
 
 A backend is an info and one function (`TextLcdBackend`,

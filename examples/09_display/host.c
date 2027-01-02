@@ -10,7 +10,8 @@
  *
  * --lcd=16x2 is a character LCD instead (gfx/text_lcd.h), drawn as one looks:
  * the console is on it until a guest takes it (vm/vm_host_text_lcd.h), and
- * there are no pixels for SYS_GFX_*.
+ * there are no pixels for SYS_GFX_*. There menu.elf is menu-lcd.elf, if that's
+ * found: text_lcd_program.
  *
  * The window's keys go to a pretend USB keyboard (pretend_keyboard.h), and come
  * back through the USB host as they would on a device with a real one: F12
@@ -144,6 +145,27 @@ static bool readable(const char *path) {
     return f != NULL;
 }
 
+/* On a character LCD, a program's version for those goes first: beside it, or
+ * where hxide builds it, dist/NAME-lcd/release/ for dist/NAME/release/. */
+static const char *made_for_lcd(const char *path) {
+    static char found[1024];
+    char        beside[512];
+    if (!text_lcd_program(beside, sizeof beside, path)) return path;
+    if (readable(beside)) { snprintf(found, sizeof found, "%s", beside); return found; }
+    const char *file = strrchr(beside, '/');
+    const char *built = file;                      /* the slash before "release" */
+    if (!file) return path;
+    while (built > beside && built[-1] != '/') built--;
+    if (built == beside) return path;
+    built--;
+    const char *name = built;
+    while (name > beside && name[-1] != '/') name--;
+    const int length = (int)strlen(file + 1) - 4;  /* NAME-lcd */
+    if (built - name != length - 4 || strncmp(name, file + 1, (size_t)(length - 4)) != 0) return path;
+    snprintf(found, sizeof found, "%.*s%.*s%s", (int)(name - beside), beside, length, file + 1, built);
+    return readable(found) ? found : path;
+}
+
 static bool disk_init(void) {
     static const char k_readme[] =
         "A small screen and a keyboard, and no PC.\n\n"
@@ -255,7 +277,8 @@ int main(int argc, char **argv) {
         if (!width) { width = 320; height = 240; cfg.format = GFX_8BIT; }
         if (!cfg.scale) cfg.scale = 3;
     }
-    if (!elf_path) elf_path = lcd.cols ? "dist/lcd/debug/lcd.elf" : "dist/demo/debug/demo.elf";
+    if (!elf_path) elf_path = lcd.cols ? "dist/menu/debug/menu.elf" : "dist/demo/debug/demo.elf";
+    if (lcd.cols) elf_path = made_for_lcd(elf_path);
     if (!width && !height) { width = 128; height = 64; }
     if (!cfg.scale) cfg.scale = 5;
     if (!width || !height || width > 1024 || height > 1024 || buffers < 1 || buffers > 2) {

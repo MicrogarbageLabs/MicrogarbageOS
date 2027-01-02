@@ -112,7 +112,7 @@ static void start(const LinkHello *h) {
     g_text = link_hello_text(h, &lcd) || (!h->width && lcd.cols);
     if (!(g_text ? open_text(&lcd, h) : open_pixels(h))) return;
     vmhost_set_console(PORT_SCREEN, &g_console.transport);
-    const char *err = vmhost_start(PORT_SCREEN, h->program[0] ? h->program : g_text ? "lcd" : "menu");
+    const char *err = vmhost_start(PORT_SCREEN, h->program[0] ? h->program : "menu");
     if (err) {
         char why[240];
         snprintf(why, sizeof why, "%s: %s; there are %s", h->program, err, vmhost_guests(PORT_SCREEN));
@@ -162,6 +162,7 @@ static bool take_packets(uint32_t now) {
 }
 
 bool lcdlink_on(void) { return g_on; }
+bool lcdlink_text(void) { return g_on && g_text; }
 
 bool lcdlink_poll(void) {
     if (port_opens(PORT_SCREEN) != g_opens) return false;

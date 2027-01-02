@@ -293,4 +293,19 @@ HXTEST(the_picture_of_one) {
     HXCHECK(!text_lcd_view_init(&view[0], &g_lcd.info, &d[0], 40));
 }
 
+HXTEST(the_name_of_a_programs_version_for_one) {
+    static const struct { const char *name, *lcd; } k[] = {
+        { "menu", "menu-lcd.elf" }, { "menu.elf", "menu-lcd.elf" }, { "/host/menu.elf", "/host/menu-lcd.elf" },
+        { "a", "a-lcd.elf" }, { "lcd", "lcd-lcd.elf" },
+        { "menu-lcd", NULL }, { "menu-lcd.elf", NULL }, { "", NULL }, { ".elf", NULL }, { "/host/", NULL },
+    };
+    char out[32];
+    for (unsigned i = 0; i < sizeof k / sizeof k[0]; i++) {
+        HXCHECK(text_lcd_program(out, sizeof out, k[i].name) == (k[i].lcd != NULL));
+        if (k[i].lcd) HXCHECK(!strcmp(out, k[i].lcd));
+    }
+    HXCHECK(text_lcd_program(out, 13, "menu"));
+    HXCHECK(!text_lcd_program(out, 12, "menu"));
+}
+
 HXTESTS_MAIN()

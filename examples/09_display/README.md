@@ -53,9 +53,11 @@ Any other `--size` works, from about 128x64. See `docs/terminal.md`.
 ./dist/host/debug/display --lcd=20x4 --shell
 ```
 
-A display of lines of characters instead of pixels, drawn as one looks. `lcd.c`
-is a level meter that asks what the display can do and fits itself to it: the
-second has no characters that programs can redraw, so its bar is made of `#`.
+A display of lines of characters instead of pixels, drawn as one looks. It starts
+with `menu-lcd.c`, a settings menu for these: up and down pick a setting, left and
+right change it, Enter edits. Asked for `menu.elf`, the host runs this one there.
+It fits itself to the display: the second has no characters that programs can
+redraw, so its bar is made of `#`. `lcd.c` is a smaller example, a level meter.
 With `--shell`, whatever a program prints is on it. See `docs/text-lcd.md`.
 
 ## A window for a board
